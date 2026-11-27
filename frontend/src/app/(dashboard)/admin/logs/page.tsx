@@ -187,6 +187,27 @@ export default function TransactionLogsPage() {
             <span>Central IAM</span>
           </span>
         );
+      case 'ciam_sso':
+        return (
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200 inline-flex items-center gap-1">
+            <Key className="w-3 h-3 text-cyan-600 shrink-0" />
+            <span>CIAM SSO</span>
+          </span>
+        );
+      case 'security_break_glass':
+        return (
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
+            <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+            <span>Break-Glass</span>
+          </span>
+        );
+      case 'system_setting':
+        return (
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1">
+            <Settings className="w-3 h-3 text-slate-600 shrink-0" />
+            <span>System Setting</span>
+          </span>
+        );
       default:
         return (
           <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
@@ -233,13 +254,14 @@ export default function TransactionLogsPage() {
 
   const handleExportCSV = () => {
     const BOM = '\uFEFF';
-    const headers = ['ID', 'Date Time', 'Category', 'Action', 'Status', 'Message', 'Records', 'Duration(ms)', 'Triggered By'];
+    const headers = ['ID', 'Date Time', 'Category', 'Action', 'Status', 'Client IP', 'Message', 'Records', 'Duration(ms)', 'Triggered By'];
     const rows = logs.map((l) => [
       l.id,
       formatDateThai(l.created_at),
       l.category,
       l.action,
       l.status,
+      l.ip_address || '127.0.0.1 (SYSTEM)',
       l.message,
       l.records_count,
       l.duration_ms,
@@ -279,6 +301,7 @@ export default function TransactionLogsPage() {
   const categoryTabs = [
     { id: 'all', label: 'ทั้งหมด', count: stats?.total_logs ?? 0 },
     { id: 'user_auth', label: '🔐 User Logon' },
+    { id: 'ciam_sso', label: '🔑 CIAM SSO' },
     { id: 'central_management', label: '🛡️ Central IAM' },
     { id: 'sap_sync', label: '🔄 SAP Sync', count: stats?.sap_sync_count ?? 0 },
     { id: 'supplier_email', label: '📧 ส่ง Email', count: stats?.email_sent_count ?? 0 },
@@ -518,6 +541,7 @@ export default function TransactionLogsPage() {
               <th className="py-2.5 px-3 w-32 whitespace-nowrap">กิจกรรม</th>
               <th className="py-2.5 px-3 min-w-[240px]">รายละเอียดการทำงาน</th>
               <th className="py-2.5 px-3 text-center w-20 whitespace-nowrap">จำนวน</th>
+              <th className="py-2.5 px-3 w-32 whitespace-nowrap">Client IP</th>
               <th className="py-2.5 px-3 w-32 whitespace-nowrap">ผู้ทำรายการ / ที่มา</th>
               <th className="py-2.5 px-3 text-center w-24 whitespace-nowrap">สถานะ</th>
               <th className="py-2.5 px-3 text-center w-20 whitespace-nowrap">ดูข้อมูล</th>
@@ -526,7 +550,7 @@ export default function TransactionLogsPage() {
           <tbody className="divide-y divide-slate-100">
             {logs.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-slate-400 font-medium">
+                <td colSpan={10} className="py-8 text-center text-slate-400 font-medium">
                   ไม่พบรายการ Transaction Log ตามเงื่อนไขที่เลือก
                 </td>
               </tr>
@@ -562,6 +586,11 @@ export default function TransactionLogsPage() {
                   </td>
                   <td className="py-2 px-3 text-center font-bold text-slate-800 whitespace-nowrap">
                     {item.records_count > 0 ? item.records_count.toLocaleString() : '-'}
+                  </td>
+                  <td className="py-2 px-3 whitespace-nowrap">
+                    <span className="font-mono text-slate-700 text-[11px] px-2 py-0.5 rounded bg-slate-50 border border-slate-200">
+                      {item.ip_address || '127.0.0.1 (SYSTEM)'}
+                    </span>
                   </td>
                   <td className="py-2 px-3 whitespace-nowrap">
                     <span className="font-semibold text-slate-600 text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
@@ -628,6 +657,12 @@ export default function TransactionLogsPage() {
                 <div>
                   <span className="text-[10px] text-slate-400 font-bold block">จำนวนรายการ</span>
                   <span className="font-bold text-slate-700">{selectedLog.records_count} รายการ</span>
+                </div>
+                <div className="col-span-2 sm:col-span-4 pt-1 border-t border-slate-200/70 flex items-center gap-2">
+                  <span className="text-[10px] text-slate-400 font-bold">Client IP:</span>
+                  <span className="font-mono text-[11px] font-semibold text-slate-700">
+                    {selectedLog.ip_address || '127.0.0.1 (SYSTEM)'}
+                  </span>
                 </div>
               </div>
 

@@ -4,25 +4,28 @@ Standardized OIDC / PKCE Single Sign-On Endpoint Handlers with Break-Glass Fallb
 Compliant with Window Asia Enterprise Spoke Integration Specification v2.0.0 (Zero .env Edition).
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Annotated, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.dependencies import require_permission
 from app.models.user import User
 from app.models.group import Group
 from app.models.system_setting import SystemSetting
 from app.services.ciam_sso_client import CiamSsoClient
 from app.services.ciam_config_service import (
+    CIAM_FRAMEWORK_VERSION,
     get_ciam_settings,
     get_ciam_sso_client,
     invalidate_ciam_cache,
 )
 from app.services.log_service import record_transaction_log
+from app.services.session_activity_service import touch_session_activity
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 
 logger = logging.getLogger("spoke.sso")
@@ -39,6 +42,9 @@ class SsoConfigResponse(BaseModel):
     ciam_base_url: str
     client_id: str
     ad_gateway_url: str
+    framework_version: str = CIAM_FRAMEWORK_VERSION
+    idle_timeout_minutes: int = 30
+    idle_warning_seconds: int = 60
     login_button_label: str = "เข้าสู่ระบบด้วย Central IAM (SSO)"
     fallback_available: bool = True
     fallback_ad_available: bool = True
@@ -79,13 +85,17 @@ class SsoBreakGlassToggleRequest(BaseModel):
 # ──────────────────────────────────────────────────────────────────────────────
 
 @router.get("/config", response_model=SsoConfigResponse)
-async def get_sso_config(db: Annotated[AsyncSession, Depends(get_db)]):
+async def get_sso_config(
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
     """
-    Returns SSO runtime configuration, CIAM portal URL, and Break-Glass status.
+    Returns SSO runtime configuration, CIAM portal URL, idle timeout policy, and Break-Glass status.
     Directly reflects dynamic settings from database without .env dependency.
     """
     cfg = await get_ciam_settings(db)
     sso_active = cfg["ciam_sso_enabled"] and not cfg["ciam_break_glass_active"]
+    response.headers["X-CIAM-Framework-Version"] = CIAM_FRAMEWORK_VERSION
 
     return SsoConfigResponse(
         sso_enabled=sso_active,
@@ -93,6 +103,9 @@ async def get_sso_config(db: Annotated[AsyncSession, Depends(get_db)]):
         ciam_base_url=cfg["ciam_base_url"],
         client_id=cfg["ciam_client_id"],
         ad_gateway_url=cfg["ciam_ad_gateway_url"],
+        framework_version=CIAM_FRAMEWORK_VERSION,
+        idle_timeout_minutes=int(cfg.get("ciam_idle_timeout_minutes", 30)),
+        idle_warning_seconds=int(cfg.get("ciam_idle_warning_seconds", 60)),
         login_button_label="เข้าสู่ระบบด้วย Central IAM (SSO)",
         fallback_available=True,
         fallback_ad_available=True,
@@ -175,6 +188,7 @@ async def handle_sso_callback(
             details={"error": "SsoDisabled", "ip": client_ip},
             triggered_by=f"ip:{client_ip}",
             db=db,
+            ip_address=client_ip,
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -199,6 +213,7 @@ async def handle_sso_callback(
             details={"error": "CodeExchangeFailed", "ip": client_ip, "detail": str(exc)},
             triggered_by=f"ip:{client_ip}",
             db=db,
+            ip_address=client_ip,
         )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -225,13 +240,14 @@ async def handle_sso_callback(
             details={"error": "SignatureVerificationFailed", "ip": client_ip, "detail": str(exc)},
             triggered_by=f"ip:{client_ip}",
             db=db,
+            ip_address=client_ip,
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Cryptographic signature verification failed: {str(exc)}",
         )
 
-    username = claims.get("sub")
+    username = (claims.get("preferred_username") or claims.get("sub") or "").strip()
     ciam_origin_ip = claims.get("ciam_origin_ip") or tokens.get("ciam_origin_ip") or "157.173.219.153"
     if not username:
         raise HTTPException(
@@ -239,8 +255,8 @@ async def handle_sso_callback(
             detail="Token missing subject (sub) claim",
         )
 
-    # Step 3: Match user in database
-    stmt = select(User).where(User.username == username)
+    # Step 3: Match user in database (case-insensitive)
+    stmt = select(User).where(func.lower(User.username) == username.lower())
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
 
@@ -248,14 +264,14 @@ async def handle_sso_callback(
         # Match by email
         email = claims.get("email")
         if email:
-            stmt_email = select(User).where(User.email == email)
+            stmt_email = select(User).where(func.lower(User.email) == email.strip().lower())
             res_email = await db.execute(stmt_email)
             user = res_email.scalar_one_or_none()
 
     if not user:
-        # Step 4: Auto-provision user in spoke application
+        # Step 4: Auto-provision user in spoke application (Least Privilege)
         target_group_name = cfg.get("ciam_auto_provision_group", "PU User")
-        grp_stmt = select(Group).where(Group.name == target_group_name)
+        grp_stmt = select(Group).where(func.lower(Group.name) == target_group_name.strip().lower(), func.lower(Group.name) != "admin")
         grp_res = await db.execute(grp_stmt)
         assigned_grp = grp_res.scalar_one_or_none()
 
@@ -294,9 +310,10 @@ async def handle_sso_callback(
             },
             triggered_by="system:ciam",
             db=db,
+            ip_address=ciam_origin_ip,
         )
 
-    # Step 5: Verify account active state
+    # Step 5: Verify account active state (SSO Callback Inactive Guard)
     if not user.is_active:
         logger.warning("SSO Login rejected: user '%s' is deactivated", username)
         # Record ISO 27001 Log (SSO-04)
@@ -308,6 +325,7 @@ async def handle_sso_callback(
             details={"username": username, "ip": ciam_origin_ip, "browser_ip": client_ip, "reason": "is_active is false"},
             triggered_by=f"user:{username}",
             db=db,
+            ip_address=ciam_origin_ip,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -319,9 +337,12 @@ async def handle_sso_callback(
     await db.commit()
     await db.refresh(user)
 
-    # Step 6: Generate Spoke Application JWT Access & Refresh Tokens
+    # Step 6: Generate Spoke Application JWT Access & Refresh Tokens (respecting ciam_session_ttl_minutes)
+    ttl_minutes = int(cfg.get("ciam_session_ttl_minutes", 480))
+    await touch_session_activity(user.username, clear_revocation=True)
+
     token_data = {"sub": user.username, "user_id": user.id}
-    access_token = create_access_token(data=token_data)
+    access_token = create_access_token(data=token_data, expires_delta=timedelta(minutes=ttl_minutes))
     refresh_token = create_refresh_token(data=token_data)
 
     # Record ISO 27001 Audit Log (SSO-01)
@@ -340,6 +361,7 @@ async def handle_sso_callback(
         },
         triggered_by=f"user:{user.username}",
         db=db,
+        ip_address=ciam_origin_ip,
     )
 
     return SsoTokenResponse(
@@ -362,6 +384,7 @@ async def toggle_break_glass_mode(
     req: SsoBreakGlassToggleRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """
     Emergency Break-Glass Control:
@@ -370,9 +393,11 @@ async def toggle_break_glass_mode(
     """
     client_ip = _extract_request_ip(request, prefer_ciam_origin=True)
 
-    # Update ciam_break_glass_active in system_settings
+    # Capture previous state for ISO 27001 audit log (BG-01)
     stmt_bg = select(SystemSetting).where(SystemSetting.key == "ciam_break_glass_active")
     row_bg = (await db.execute(stmt_bg)).scalar_one_or_none()
+    prev_state = (row_bg.value.lower() == "true") if row_bg and row_bg.value else False
+
     if row_bg:
         row_bg.value = "true" if req.break_glass_active else "false"
     else:
@@ -388,7 +413,7 @@ async def toggle_break_glass_mode(
     invalidate_ciam_cache()
 
     state_desc = "ENABLED (Break-Glass Fallback Active)" if req.break_glass_active else "DISABLED (Normal SSO Active)"
-    logger.critical("🚨 BREAK-GLASS TOGGLE TRIGGERED: Break-Glass is now %s. Reason: %s", state_desc, req.reason)
+    logger.critical("🚨 BREAK-GLASS TOGGLE TRIGGERED by %s: Break-Glass is now %s. Reason: %s", current_user.username, state_desc, req.reason)
 
     # Record ISO 27001 Log (BG-01)
     await record_transaction_log(
@@ -396,10 +421,30 @@ async def toggle_break_glass_mode(
         action="toggle_break_glass",
         status="warning" if req.break_glass_active else "success",
         message=f"สลับสถานะระบบ Break-Glass: {state_desc}",
-        details={"break_glass_active": req.break_glass_active, "reason": req.reason, "ip": client_ip},
-        triggered_by="system:emergency_admin",
+        details={
+            "break_glass_active": req.break_glass_active,
+            "prev_state": prev_state,
+            "reason": req.reason,
+            "ip": client_ip,
+        },
+        triggered_by=f"user:{current_user.username}",
         db=db,
+        ip_address=client_ip,
     )
+
+    # Best-effort emergency Telegram alert to IT Group (Spec B.4)
+    try:
+        from app.services.telegram_service import format_telegram_header, send_telegram_message_detailed
+        tg_msg = (
+            f"{format_telegram_header('🚨 <b>แจ้งเตือนฉุกเฉิน: Break-Glass Mode</b>')}\n\n"
+            f"• 🛡️ <b>สถานะ:</b> <code>{state_desc}</code>\n"
+            f"• 👤 <b>ผู้ดำเนินการ:</b> {current_user.full_name} (<code>{current_user.username}</code>)\n"
+            f"• 🌐 <b>IP Address:</b> <code>{client_ip}</code>\n"
+            f"• 📝 <b>เหตุผล:</b> {req.reason or '-'}"
+        )
+        await send_telegram_message_detailed(db=db, message_text=tg_msg, category="security_break_glass")
+    except Exception as tg_err:
+        logger.warning("Best-effort Break-Glass Telegram alert skipped/failed: %s", tg_err)
 
     return {
         "status": "SUCCESS",

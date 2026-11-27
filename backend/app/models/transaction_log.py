@@ -16,6 +16,13 @@ class TransactionLog(Base):
     category: Mapped[str] = mapped_column(String(50), index=True, nullable=False)  # 'sap_sync', 'supplier_email', 'qms_export', 'supplier_portal', 'telegram_alert', 'system_audit'
     action: Mapped[str] = mapped_column(String(100), nullable=False)  # e.g., 'sync_open_pos', 'send_batch_email', 'push_qms_json', 'supplier_submit'
     status: Mapped[str] = mapped_column(String(20), index=True, default="success")  # 'success', 'failed', 'warning', 'info'
+    ip_address: Mapped[str] = mapped_column(
+        String(50),
+        index=True,
+        nullable=False,
+        default="127.0.0.1 (SYSTEM)",
+        server_default="127.0.0.1 (SYSTEM)",
+    )
     message: Mapped[str] = mapped_column(String(500), nullable=False)
     details: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON or text detail (e.g. error trace, payload, response)
     records_count: Mapped[int] = mapped_column(Integer, default=0)

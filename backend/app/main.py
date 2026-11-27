@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.init_db import seed_data
 from app.services.scheduler import start_scheduler, stop_scheduler
+from app.utils.request_context import current_request_ip, extract_first_ip
 from app.routers import (
     auth_matrix_router,
     auth_router,
@@ -86,7 +87,18 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Session-Expired", "X-CIAM-Framework-Version", "Retry-After"],
 )
+
+
+@app.middleware("http")
+async def capture_request_ip_context(request, call_next):
+    """Capture first-hop client IP into ContextVar for mandatory audit logging."""
+    token = current_request_ip.set(extract_first_ip(request))
+    try:
+        return await call_next(request)
+    finally:
+        current_request_ip.reset(token)
 
 
 @app.middleware("http")

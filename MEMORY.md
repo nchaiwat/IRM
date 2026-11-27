@@ -149,7 +149,12 @@
 
 ### 3.13 มาตรฐานตรวจสอบ CIAM Origin IP (`157.173.219.153`) ใน `central_management.py` และ `sso.py`
 * `verify_central_management_access` อ่าน `x-ciam-origin-ip` -> `x-origin-ip` -> `x-forwarded-for` (`.split(",")[0].strip()`) และบังคับรวม `"157.173.219.153"` ไว้ใน `allowed_ips` เสมอ (พร้อมใช้ `network_ip` เมื่อ `X-Management-API-Key` ไม่ถูกต้อง)
-* `handle_sso_callback` บันทึก `ciam_origin_ip` (`157.173.219.153`) ลง `details["ip"]` สำหรับเหตุการณ์หลังยืนยัน JWKS (`login_success`, `auto_provision_user`, `account_deactivated`) และเก็บ IP เบราว์เซอร์ไว้ใน `details["browser_ip"]`
+* `handle_sso_callback` บันทึก `ciam_origin_ip` (`157.173.219.153`) ลง `details["ip"]` และ `ip_address` สำหรับเหตุการณ์หลังยืนยัน JWKS (`login_success`, `auto_provision_user`, `account_deactivated`) และเก็บ IP เบราว์เซอร์ไว้ใน `details["browser_ip"]` ส่วน `toggle_break_glass_mode` อ่านผ่าน `_extract_request_ip(..., prefer_ciam_origin=True)` และต้องผ่านสิทธิ์ Admin (`/admin/settings`, `edit`)
+
+### 3.14 มาตรฐาน Central IAM Enterprise Integration v2.15.0 (27 พฤศจิกายน 2026)
+* **Configurable Idle Session Timeout (หมวด H):** Dual-Timer Session (`ciam_session_ttl_minutes` Hard Limit + `ciam_idle_timeout_minutes` Sliding Inactivity Limit พร้อม `ciam_idle_warning_seconds` นับถอยหลัง) ตรวจสอบทั้งฝั่ง Backend (`session_activity_service.py` + `get_current_user` ส่ง Header `X-Session-Expired: idle_timeout` และบันทึก Log `TO-01`) และฝั่ง Frontend (`useIdleTimeout` + `IdleTimeoutWarningModal` + `/login?reason=idle_timeout`)
+* **Mandatory Audit Trail `ip_address`:** ตาราง `transaction_logs` บังคับคอลัมน์ `ip_address VARCHAR(50) NOT NULL` + `idx_trans_logs_ip` โดย HTTP Request สกัด IP ตัวแรกผ่าน `request_context.py` และ Background Job/Cron ใช้ `'127.0.0.1 (SYSTEM)'` เสมอ
+* **Framework Handshake & Group C Hardening:** ส่ง `"framework_version": "2.15.0"` และ Header `X-CIAM-Framework-Version: 2.15.0`, รองรับ `/api/v1/directory/...` และ `/api/directory/...`, รองรับ `password`/`must_change_password` สำหรับ Local Account, บังคับ Least Privilege Fallback (`PU User`/`Viewer` ห้าม Admin), และปิดการส่ง Raw Secret ใน `GET /api/settings/ciam-sso` / `GET /api/settings/ai`
 
 ---
 

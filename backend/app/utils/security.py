@@ -34,12 +34,13 @@ def create_access_token(
     data: dict[str, Any] | None = None,
 ) -> str:
     """Create a JWT access token."""
+    now_utc = datetime.now(timezone.utc)
     if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = now_utc + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
+        expire = now_utc + timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
     
-    to_encode = {"exp": expire, "type": "access"}
+    to_encode = {"exp": expire, "iat": int(now_utc.timestamp()), "type": "access"}
     if data:
         to_encode.update(data)
     if subject is not None:
@@ -56,8 +57,9 @@ def create_refresh_token(
     data: dict[str, Any] | None = None,
 ) -> str:
     """Create a JWT refresh token."""
-    expire = datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
-    to_encode = {"exp": expire, "type": "refresh"}
+    now_utc = datetime.now(timezone.utc)
+    expire = now_utc + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
+    to_encode = {"exp": expire, "iat": int(now_utc.timestamp()), "type": "refresh"}
     if data:
         to_encode.update(data)
     if subject is not None:

@@ -3,11 +3,11 @@ Centralized Identity Management Router — Standard Account Directory & Remote S
 Allows corporate central identity management services to query account inventories and remotely disable/enable users.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 import secrets
 from typing import Annotated, Optional
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from pydantic import BaseModel, EmailStr
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,10 +15,12 @@ from app.database import get_db
 from app.models.group import Group
 from app.models.system_setting import SystemSetting
 from app.models.user import User
+from app.services.ciam_config_service import CIAM_FRAMEWORK_VERSION, get_ciam_settings
 from app.services.log_service import record_transaction_log
+from app.services.session_activity_service import revoke_user_sessions
 from app.utils.security import hash_password
 
-router = APIRouter(prefix="/api/v1/directory", tags=["Central Identity Management"])
+router = APIRouter(tags=["Central Identity Management"])
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -32,6 +34,8 @@ class CreateCentralAccountRequest(BaseModel):
     department: Optional[str] = None
     group_name: Optional[str] = None
     use_ad_auth: bool = True
+    password: Optional[str] = None
+    must_change_password: Optional[bool] = True
     created_by: Optional[str] = "Central-IAM-Service"
 
 
@@ -41,6 +45,7 @@ class CreateCentralAccountResponse(BaseModel):
     username: str
     message: str
     group_name: Optional[str] = None
+    use_ad_auth: bool = True
     is_active: bool
     created_at: datetime
 
@@ -48,7 +53,7 @@ class CentralAccountItem(BaseModel):
     id: int
     username: str
     full_name: str
-    email: EmailStr
+    email: Optional[str] = None
     department: Optional[str] = None
     telegram_chat_id: Optional[str] = None
     group_name: Optional[str] = None
@@ -63,6 +68,7 @@ class CentralAccountItem(BaseModel):
 
 class CentralAccountsResponse(BaseModel):
     application_name: str = "IRM (Incoming Raw Material)"
+    framework_version: str = CIAM_FRAMEWORK_VERSION
     total_accounts: int
     active_accounts: int
     inactive_accounts: int
@@ -132,6 +138,7 @@ async def verify_central_management_access(
             message=f"ถูกปฏิเสธการเข้าถึง Central Management API (Invalid or missing API Key) จาก IP: {network_ip}",
             details={"ip": network_ip, "header_origin_ip": client_ip, "path": str(request.url.path)},
             triggered_by=f"remote_ip:{network_ip}",
+            ip_address=network_ip,
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -151,6 +158,7 @@ async def verify_central_management_access(
                 message=f"ถูกปฏิเสธเนื่องจาก IP {client_ip} ไม่อยู่ใน Whitelist ของ Central Management API",
                 details={"client_ip": client_ip, "network_ip": network_ip, "allowed_ips": allowed_ips},
                 triggered_by=f"remote_ip:{client_ip}",
+                ip_address=client_ip,
             )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -164,11 +172,13 @@ async def verify_central_management_access(
 # API Endpoints
 # ──────────────────────────────────────────────────────────────────────────────
 
-@router.get("/accounts", response_model=CentralAccountsResponse)
+@router.get("/api/v1/directory/accounts", response_model=CentralAccountsResponse)
+@router.get("/api/directory/accounts", response_model=CentralAccountsResponse, include_in_schema=False)
 async def list_accounts_for_central_management(
+    response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
     access_info: Annotated[dict, Depends(verify_central_management_access)],
-    status_filter: Optional[str] = Query("all", description="Filter by account status: all, active, inactive"),
+    status_filter: Optional[str] = Query("all", alias="status", description="Filter by account status: all, active, inactive"),
     department: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
 ):
@@ -223,6 +233,7 @@ async def list_accounts_for_central_management(
         )
 
     client_ip = access_info.get("client_ip", "unknown")
+    response.headers["X-CIAM-Framework-Version"] = CIAM_FRAMEWORK_VERSION
     await record_transaction_log(
         category="central_management",
         action="list_accounts",
@@ -235,9 +246,11 @@ async def list_accounts_for_central_management(
         },
         records_count=len(account_items),
         triggered_by="central_service",
+        ip_address=client_ip,
     )
 
     return CentralAccountsResponse(
+        framework_version=CIAM_FRAMEWORK_VERSION,
         total_accounts=len(account_items),
         active_accounts=active_count,
         inactive_accounts=inactive_count,
@@ -245,7 +258,8 @@ async def list_accounts_for_central_management(
     )
 
 
-@router.post("/accounts", response_model=CreateCentralAccountResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/api/v1/directory/accounts", response_model=CreateCentralAccountResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/api/directory/accounts", response_model=CreateCentralAccountResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 async def create_account_for_central_management(
     payload: CreateCentralAccountRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -253,6 +267,7 @@ async def create_account_for_central_management(
 ):
     """
     Provision a new user account remotely from Central Identity Management service.
+    Enforces Least Privilege auto-provisioning and supports Local Account password seeding.
     """
     username_clean = payload.username.strip()
     full_name_clean = payload.full_name.strip()
@@ -263,7 +278,7 @@ async def create_account_for_central_management(
             detail="Validation error: username and full_name are required.",
         )
 
-    # 1. Check if user already exists
+    # 1. Check if user already exists (case-insensitive)
     stmt = select(User).where(func.lower(User.username) == username_clean.lower())
     res = await db.execute(stmt)
     existing_user = res.scalar_one_or_none()
@@ -273,7 +288,7 @@ async def create_account_for_central_management(
             detail="User account already exists.",
         )
 
-    # 2. Resolve Group
+    # 2. Resolve Group (Least Privilege: never fallback to Admin group)
     group_id = None
     assigned_group_name = None
     if payload.group_name and payload.group_name.strip():
@@ -285,17 +300,44 @@ async def create_account_for_central_management(
             assigned_group_name = matched_group.name
 
     if not group_id:
-        # Fallback to default/first active group
-        g_stmt = select(Group).where(Group.is_active == True).order_by(Group.id.asc()).limit(1)
-        g_res = await db.execute(g_stmt)
-        default_group = g_res.scalar_one_or_none()
+        ciam_cfg = await get_ciam_settings(db)
+        auto_group_name = (ciam_cfg.get("ciam_auto_provision_group") or "PU User").strip()
+        for candidate_name in (auto_group_name, "PU User", "Viewer"):
+            g_stmt = select(Group).where(
+                func.lower(Group.name) == candidate_name.lower(),
+                func.lower(Group.name) != "admin",
+                Group.is_active == True,
+            )
+            matched = (await db.execute(g_stmt)).scalar_one_or_none()
+            if matched:
+                group_id = matched.id
+                assigned_group_name = matched.name
+                break
+
+    if not group_id:
+        # Final safe fallback: any active non-admin group
+        g_stmt = (
+            select(Group)
+            .where(Group.is_active == True, func.lower(Group.name) != "admin")
+            .order_by(Group.id.asc())
+            .limit(1)
+        )
+        default_group = (await db.execute(g_stmt)).scalar_one_or_none()
         if default_group:
             group_id = default_group.id
             assigned_group_name = default_group.name
 
-    # 3. Secure dummy password hash for AD auth
-    dummy_secret = secrets.token_urlsafe(32)
-    pwd_hash = hash_password(dummy_secret)
+    # 3. Password & Rotation Metadata (Local Account Password Provisioning per Spec C.2 v2.13.0)
+    now_utc = datetime.now(timezone.utc)
+    if not payload.use_ad_auth and payload.password and payload.password.strip():
+        pwd_hash = hash_password(payload.password.strip())
+        must_change_pwd = bool(payload.must_change_password if payload.must_change_password is not None else True)
+    else:
+        dummy_secret = secrets.token_urlsafe(32)
+        pwd_hash = hash_password(dummy_secret)
+        must_change_pwd = False if payload.use_ad_auth else bool(
+            payload.must_change_password if payload.must_change_password is not None else True
+        )
 
     email_val = (
         payload.email.strip()
@@ -313,6 +355,8 @@ async def create_account_for_central_management(
         allowed_item_groups="*",
         use_ad_auth=payload.use_ad_auth,
         is_active=True,
+        password_changed_at=now_utc,
+        must_change_password=must_change_pwd,
     )
     db.add(new_user)
     await db.commit()
@@ -331,10 +375,12 @@ async def create_account_for_central_management(
             "department": new_user.department,
             "group_name": assigned_group_name,
             "use_ad_auth": new_user.use_ad_auth,
+            "must_change_password": new_user.must_change_password,
             "created_by": payload.created_by,
             "client_ip": client_ip,
         },
         triggered_by=f"central_service:{payload.created_by}",
+        ip_address=client_ip,
     )
 
     return CreateCentralAccountResponse(
@@ -343,12 +389,17 @@ async def create_account_for_central_management(
         username=new_user.username,
         message=f"Account '{new_user.username}' created successfully.",
         group_name=assigned_group_name,
+        use_ad_auth=new_user.use_ad_auth,
         is_active=new_user.is_active,
         created_at=new_user.created_at or datetime.now(),
     )
 
 
-@router.patch("/accounts/{username}/status", response_model=UpdateAccountStatusResponse)
+PROTECTED_EMERGENCY_ACCOUNTS = {"admin", "superadmin", "emergency_admin", "local_admin"}
+
+
+@router.patch("/api/v1/directory/accounts/{username}/status", response_model=UpdateAccountStatusResponse)
+@router.patch("/api/directory/accounts/{username}/status", response_model=UpdateAccountStatusResponse, include_in_schema=False)
 async def update_account_status(
     username: str,
     payload: UpdateAccountStatusRequest,
@@ -360,7 +411,24 @@ async def update_account_status(
     Typically called during corporate offboarding or employee status change.
     """
     username_clean = username.strip()
-    stmt = select(User).where(User.username == username_clean)
+    client_ip = access_info.get("client_ip", "unknown")
+
+    if not payload.is_active and username_clean.lower() in PROTECTED_EMERGENCY_ACCOUNTS:
+        await record_transaction_log(
+            category="central_management",
+            action="protected_account_blocked",
+            status="warning",
+            message=f"ปฏิเสธคำสั่งระงับสิทธิ์บัญชีฉุกเฉิน '{username_clean}' เพื่อความปลอดภัย Break-Glass",
+            details={"username": username_clean, "client_ip": client_ip},
+            triggered_by=f"central_service:{payload.updated_by}",
+            ip_address=client_ip,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Protected account: Cannot disable emergency local administrator '{username_clean}'.",
+        )
+
+    stmt = select(User).where(func.lower(User.username) == username_clean.lower())
     res = await db.execute(stmt)
     user = res.scalar_one_or_none()
 
@@ -375,16 +443,19 @@ async def update_account_status(
     await db.commit()
     await db.refresh(user)
 
+    # 1-Click Offboarding: Immediately revoke active sessions when deactivated
+    if not user.is_active:
+        await revoke_user_sessions(user.username)
+
     action_text = "เปิดใช้งาน (Activate)" if payload.is_active else "ระงับการใช้งาน (Deactivate / Disable)"
-    client_ip = access_info.get("client_ip", "unknown")
 
     await record_transaction_log(
         category="central_management",
         action="update_account_status",
         status="success",
-        message=f"Central Management สั่ง {action_text} บัญชี '{username_clean}' (เหตุผล: {payload.reason})",
+        message=f"Central Management สั่ง {action_text} บัญชี '{user.username}' (เหตุผล: {payload.reason})",
         details={
-            "username": username_clean,
+            "username": user.username,
             "previous_status": previous_status,
             "new_status": user.is_active,
             "reason": payload.reason,
@@ -392,6 +463,7 @@ async def update_account_status(
             "client_ip": client_ip,
         },
         triggered_by=f"central_service:{payload.updated_by}",
+        ip_address=client_ip,
     )
 
     return UpdateAccountStatusResponse(

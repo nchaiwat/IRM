@@ -127,6 +127,8 @@ export default function SettingsPage() {
     ciam_ad_gateway_url: string;
     ciam_auto_provision_group: string;
     ciam_session_ttl_minutes: number;
+    ciam_idle_timeout_minutes: number;
+    ciam_idle_warning_seconds: number;
     ciam_allowed_ips?: string;
     updated_at?: string | null;
   }>({
@@ -139,6 +141,8 @@ export default function SettingsPage() {
     ciam_ad_gateway_url: 'http://192.168.12.11:3100',
     ciam_auto_provision_group: 'PU User',
     ciam_session_ttl_minutes: 480,
+    ciam_idle_timeout_minutes: 30,
+    ciam_idle_warning_seconds: 60,
     ciam_allowed_ips: '',
   });
   const [editingSecret, setEditingSecret] = useState(false);
@@ -302,7 +306,12 @@ export default function SettingsPage() {
     try {
       const res = await api.get('/api/settings/ciam-sso');
       if (res.data?.settings) {
-        setCiamSettings(res.data.settings);
+        setCiamSettings((prev) => ({
+          ...prev,
+          ...res.data.settings,
+          ciam_idle_timeout_minutes: res.data.settings.ciam_idle_timeout_minutes ?? 30,
+          ciam_idle_warning_seconds: res.data.settings.ciam_idle_warning_seconds ?? 60,
+        }));
         setSettings((prev) => ({
           ...prev,
           ciam_sso_enabled: res.data.settings.ciam_sso_enabled ? 'true' : 'false',
@@ -353,6 +362,8 @@ export default function SettingsPage() {
         ciam_ad_gateway_url: ciamSettings.ciam_ad_gateway_url,
         ciam_auto_provision_group: ciamSettings.ciam_auto_provision_group,
         ciam_session_ttl_minutes: Number(ciamSettings.ciam_session_ttl_minutes) || 480,
+        ciam_idle_timeout_minutes: Number(ciamSettings.ciam_idle_timeout_minutes) || 30,
+        ciam_idle_warning_seconds: Number(ciamSettings.ciam_idle_warning_seconds) || 60,
         ciam_allowed_ips: ciamSettings.ciam_allowed_ips || '',
       };
       if (editingSecret && newClientSecret.trim()) {
@@ -360,7 +371,12 @@ export default function SettingsPage() {
       }
       const res = await api.put('/api/settings/ciam-sso', payload);
       if (res.data?.settings) {
-        setCiamSettings(res.data.settings);
+        setCiamSettings((prev) => ({
+          ...prev,
+          ...res.data.settings,
+          ciam_idle_timeout_minutes: res.data.settings.ciam_idle_timeout_minutes ?? 30,
+          ciam_idle_warning_seconds: res.data.settings.ciam_idle_warning_seconds ?? 60,
+        }));
         setSettings((prev) => ({
           ...prev,
           ciam_sso_enabled: res.data.settings.ciam_sso_enabled ? 'true' : 'false',
@@ -2055,14 +2071,16 @@ export default function SettingsPage() {
                   OIDC Client Secret *
                 </label>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCiamSecret(!showCiamSecret)}
-                    className="text-[11px] text-sky-600 hover:text-sky-700 flex items-center gap-1 font-medium cursor-pointer"
-                  >
-                    {showCiamSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span>{showCiamSecret ? 'ซ่อน' : 'แสดง'}</span>
-                  </button>
+                  {editingSecret && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCiamSecret(!showCiamSecret)}
+                      className="text-[11px] text-sky-600 hover:text-sky-700 flex items-center gap-1 font-medium cursor-pointer"
+                    >
+                      {showCiamSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                      <span>{showCiamSecret ? 'ซ่อน' : 'แสดง'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2085,18 +2103,14 @@ export default function SettingsPage() {
                 />
               ) : (
                 <input
-                  type={showCiamSecret ? 'text' : 'password'}
+                  type="text"
                   disabled
-                  value={
-                    showCiamSecret
-                      ? (ciamSettings.ciam_client_secret || ciamSettings.ciam_client_secret_masked || 'sec_****2026')
-                      : (ciamSettings.ciam_client_secret_masked || 'sec_****2026')
-                  }
+                  value={ciamSettings.ciam_client_secret_masked || 'sec_****2026'}
                   className="w-full px-3.5 py-2 bg-slate-100 border border-slate-200 text-slate-700 rounded-lg text-sm font-mono text-xs select-all"
                 />
               )}
               <span className="text-[10px] text-slate-400 mt-1 block">
-                {editingSecret ? 'ใส่ค่าใหม่เฉพาะเมื่อต้องการหมุนเวียน (Rotate) Secret' : 'กดปุ่มแสดง/ซ่อน เพื่อดูค่า Client Secret'}
+                {editingSecret ? 'ใส่ค่าใหม่เฉพาะเมื่อต้องการหมุนเวียน (Rotate) Secret' : 'แสดงเฉพาะค่าที่ถูก Masking ตามมาตรฐาน ISO 27001'}
               </span>
             </div>
 
@@ -2147,7 +2161,37 @@ export default function SettingsPage() {
                 onChange={(e) => setCiamSettings({ ...ciamSettings, ciam_session_ttl_minutes: Number(e.target.value) })}
                 className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:bg-white focus:ring-1 focus:ring-sky-500 outline-none text-xs"
               />
-              <span className="text-[10px] text-slate-400 mt-1 block">อายุของ Access Token ในระบบ IRM (ค่าแนะนำ: 480 นาที / 8 ชั่วโมง)</span>
+              <span className="text-[10px] text-slate-400 mt-1 block">อายุสูงสุดของเซสชัน (Hard Limit ค่าแนะนำ: 480 นาที / 8 ชั่วโมง)</span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Idle Session Timeout (นาที) *
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={480}
+                value={ciamSettings.ciam_idle_timeout_minutes}
+                onChange={(e) => setCiamSettings({ ...ciamSettings, ciam_idle_timeout_minutes: Number(e.target.value) })}
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:bg-white focus:ring-1 focus:ring-sky-500 outline-none text-xs"
+              />
+              <span className="text-[10px] text-slate-400 mt-1 block">ระยะเวลาไม่มีการใช้งานก่อนตัดเซสชันอัตโนมัติ เช่น 30, 60, 120 นาที (ISO 27001 แนะนำ: 30 นาที)</span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                แจ้งเตือนก่อนตัดเซสชัน (วินาที) *
+              </label>
+              <input
+                type="number"
+                min={15}
+                max={300}
+                value={ciamSettings.ciam_idle_warning_seconds}
+                onChange={(e) => setCiamSettings({ ...ciamSettings, ciam_idle_warning_seconds: Number(e.target.value) })}
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:bg-white focus:ring-1 focus:ring-sky-500 outline-none text-xs"
+              />
+              <span className="text-[10px] text-slate-400 mt-1 block">เวลานับถอยหลัง Modal แจ้งเตือนก่อนออกจากระบบอัตโนมัติ (ค่าแนะนำ: 60 วินาที)</span>
             </div>
 
             <div className="md:col-span-2">
@@ -2563,14 +2607,16 @@ export default function SettingsPage() {
                   AI API Key (Encrypted Secret)
                 </label>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAiKey(!showAiKey)}
-                    className="text-[11px] text-purple-600 hover:text-purple-700 flex items-center gap-1 font-medium cursor-pointer"
-                  >
-                    {showAiKey ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span>{showAiKey ? 'ซ่อน' : 'แสดง'}</span>
-                  </button>
+                  {editingAiKey && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAiKey(!showAiKey)}
+                      className="text-[11px] text-purple-600 hover:text-purple-700 flex items-center gap-1 font-medium cursor-pointer"
+                    >
+                      {showAiKey ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                      <span>{showAiKey ? 'ซ่อน' : 'แสดง'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2594,18 +2640,14 @@ export default function SettingsPage() {
                 />
               ) : (
                 <input
-                  type={showAiKey ? 'text' : 'password'}
+                  type="text"
                   disabled
-                  value={
-                    showAiKey
-                      ? (aiSettings.api_key || aiSettings.api_key_masked || '••••••••••••••••')
-                      : (aiSettings.has_api_key ? (aiSettings.api_key_masked || '••••••••••••••••') : 'ยังไม่ได้ตั้งค่า API Key')
-                  }
+                  value={aiSettings.has_api_key ? (aiSettings.api_key_masked || '••••••••••••••••') : 'ยังไม่ได้ตั้งค่า API Key'}
                   className="w-full px-3.5 py-2 bg-slate-100 border border-slate-300 rounded-lg text-sm text-slate-700 outline-none font-mono text-xs select-all"
                 />
               )}
               <span className="text-[10px] text-slate-400 mt-1 block">
-                {editingAiKey ? 'ใส่ API Key ใหม่ แล้วกดปุ่มบันทึกการตั้งค่าด้านล่าง' : 'กดปุ่มแสดง/ซ่อน เพื่อดูค่า AI API Key'}
+                {editingAiKey ? 'ใส่ API Key ใหม่ แล้วกดปุ่มบันทึกการตั้งค่าด้านล่าง' : 'แสดงเฉพาะค่าที่ถูก Masking ตามมาตรฐาน ISO 27001'}
               </span>
             </div>
 

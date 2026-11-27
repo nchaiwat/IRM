@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.auth_matrix import AuthMatrix
 from app.models.user import User
+from app.services.ciam_config_service import get_ciam_settings
+from app.services.log_service import record_transaction_log
+from app.services.session_activity_service import check_and_slide_session
 from app.utils.security import decode_token
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -40,6 +43,27 @@ async def get_current_user(
     user = result.scalar_one_or_none()
     
     if user is None:
+        raise credentials_exception
+
+    # Enforce server-side Idle Session Timeout & Session Revocation (CIAM Spec v2.15.0, Section H)
+    cfg = await get_ciam_settings(db)
+    idle_minutes = int(cfg.get("ciam_idle_timeout_minutes", 30))
+    ok, reason = await check_and_slide_session(user.username, payload.get("iat"), idle_minutes)
+    if not ok:
+        if reason == "idle_timeout":
+            await record_transaction_log(
+                category="ciam_sso",
+                action="session_idle_timeout",
+                status="info",
+                message=f"ระบบตัดเซสชันและออกจากระบบอัตโนมัติเนื่องจากไม่มีการใช้งานเกิน {idle_minutes} นาที (Idle Timeout)",
+                details={"idle_minutes": idle_minutes, "user": user.username},
+                triggered_by="system:idle_timeout",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"เซสชันหมดอายุเนื่องจากไม่มีการใช้งานเกิน {idle_minutes} นาที (Idle Timeout กรุณาเข้าสู่ระบบใหม่)",
+                headers={"WWW-Authenticate": "Bearer", "X-Session-Expired": "idle_timeout"},
+            )
         raise credentials_exception
     
     return user

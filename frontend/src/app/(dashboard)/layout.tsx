@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth, getLandingPage } from '@/lib/auth-context';
 import { api } from '@/lib/api';
@@ -8,17 +8,64 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { SpokeCopilotWidget } from '@/components/common/SpokeCopilotWidget';
 import { ForcedPasswordChangeModal } from '@/components/common/ForcedPasswordChangeModal';
+import { IdleTimeoutWarningModal } from '@/components/common/IdleTimeoutWarningModal';
+import { useIdleTimeout } from '@/hooks/useIdleTimeout';
 import { MenuNode } from '@/types';
 import { ShieldAlert } from 'lucide-react';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading, refreshUser } = useAuth();
+  const { user, loading, refreshUser, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [menus, setMenus] = useState<MenuNode[]>([]);
   const [fetchingMenus, setFetchingMenus] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [idleTimeoutMinutes, setIdleTimeoutMinutes] = useState<number>(30);
+  const [idleWarningSeconds, setIdleWarningSeconds] = useState<number>(60);
+
+  useEffect(() => {
+    api.get('/api/auth/sso/config')
+      .then((res) => {
+        if (typeof res.data?.idle_timeout_minutes === 'number') {
+          setIdleTimeoutMinutes(res.data.idle_timeout_minutes);
+        }
+        if (typeof res.data?.idle_warning_seconds === 'number') {
+          setIdleWarningSeconds(res.data.idle_warning_seconds);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleIdleExtend = useCallback(() => {
+    api.post('/api/auth/heartbeat').catch(() => {});
+  }, []);
+
+  const handleIdleTimeout = useCallback(() => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('irm_access_token') : null;
+    if (token && typeof window !== 'undefined') {
+      fetch('/api/auth/logout?reason=idle_timeout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
+      }).catch(() => {});
+    }
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('irm_access_token');
+      localStorage.removeItem('irm_refresh_token');
+      localStorage.removeItem('irm_auth_provider');
+      localStorage.removeItem('irm_last_activity_at');
+      window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(pathname || '/dashboard')}`;
+    }
+  }, [pathname]);
+
+  const { isWarning: isIdleWarning, secondsRemaining: idleSecondsRemaining, resetActivity: resetIdleActivity } = useIdleTimeout({
+    enabled: Boolean(user && !loading),
+    idleTimeoutMinutes,
+    warningSeconds: idleWarningSeconds,
+    onTimeout: handleIdleTimeout,
+    onExtend: handleIdleExtend,
+  });
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -153,6 +200,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           username={user.username}
           isExpired={user.must_change_password}
           onSuccess={refreshUser}
+        />
+      )}
+
+      {/* Enterprise ISO 27001 / CIAM v2.15.0: Configurable Idle Session Timeout Warning Modal */}
+      {isIdleWarning && (
+        <IdleTimeoutWarningModal
+          secondsRemaining={idleSecondsRemaining}
+          idleTimeoutMinutes={idleTimeoutMinutes}
+          onExtend={resetIdleActivity}
+          onLogoutNow={logout}
         />
       )}
     </div>

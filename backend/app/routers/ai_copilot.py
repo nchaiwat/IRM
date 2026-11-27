@@ -94,7 +94,6 @@ async def get_ai_settings_endpoint(
         "provider": cfg["ai_provider"],
         "model": cfg["ai_model"],
         "has_api_key": cfg["has_api_key"],
-        "api_key": cfg["ai_api_key"],
         "api_key_masked": cfg["ai_api_key_masked"],
         "base_url": cfg["ai_base_url"],
         "system_prompt": cfg["ai_system_prompt"],

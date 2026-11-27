@@ -726,6 +726,8 @@ class CiamSsoSettingsUpdateRequest(BaseModel):
     ciam_ad_gateway_url: Optional[str] = None
     ciam_auto_provision_group: Optional[str] = None
     ciam_session_ttl_minutes: Optional[int] = None
+    ciam_idle_timeout_minutes: Optional[int] = None
+    ciam_idle_warning_seconds: Optional[int] = None
     ciam_allowed_ips: Optional[str] = None
 
 
@@ -760,13 +762,14 @@ async def get_ciam_sso_settings(
         "settings": {
             "ciam_base_url": cfg["ciam_base_url"],
             "ciam_client_id": cfg["ciam_client_id"],
-            "ciam_client_secret": cfg.get("ciam_client_secret", ""),
             "ciam_client_secret_masked": mask_secret(cfg.get("ciam_client_secret")),
             "ciam_sso_enabled": cfg["ciam_sso_enabled"],
             "ciam_break_glass_active": cfg["ciam_break_glass_active"],
             "ciam_ad_gateway_url": cfg["ciam_ad_gateway_url"],
             "ciam_auto_provision_group": cfg["ciam_auto_provision_group"],
             "ciam_session_ttl_minutes": cfg["ciam_session_ttl_minutes"],
+            "ciam_idle_timeout_minutes": cfg["ciam_idle_timeout_minutes"],
+            "ciam_idle_warning_seconds": cfg["ciam_idle_warning_seconds"],
             "ciam_allowed_ips": allowed_ips_val,
             "updated_at": last_updated.isoformat() if last_updated else None,
         },
@@ -806,7 +809,11 @@ async def update_ciam_sso_settings(
     if body.ciam_auto_provision_group is not None:
         updates["ciam_auto_provision_group"] = body.ciam_auto_provision_group.strip()
     if body.ciam_session_ttl_minutes is not None:
-        updates["ciam_session_ttl_minutes"] = str(body.ciam_session_ttl_minutes)
+        updates["ciam_session_ttl_minutes"] = str(max(30, min(1440, int(body.ciam_session_ttl_minutes))))
+    if body.ciam_idle_timeout_minutes is not None:
+        updates["ciam_idle_timeout_minutes"] = str(max(5, min(480, int(body.ciam_idle_timeout_minutes))))
+    if body.ciam_idle_warning_seconds is not None:
+        updates["ciam_idle_warning_seconds"] = str(max(15, min(300, int(body.ciam_idle_warning_seconds))))
     if body.ciam_allowed_ips is not None:
         cleaned_ips = body.ciam_allowed_ips.strip()
         updates["ciam_allowed_ips"] = cleaned_ips
@@ -822,11 +829,20 @@ async def update_ciam_sso_settings(
                 row.value = str_val
                 changed_fields.append(key)
         else:
+            dtype = (
+                "encrypted"
+                if "secret" in key
+                else (
+                    "boolean"
+                    if "enabled" in key or "active" in key
+                    else ("integer" if "minutes" in key or "seconds" in key else "string")
+                )
+            )
             new_row = SystemSetting(
                 key=key,
                 value=str_val,
                 category="central_iam",
-                data_type="encrypted" if "secret" in key else ("boolean" if "enabled" in key or "active" in key else "string"),
+                data_type=dtype,
                 description=f"Central IAM SSO: {key}",
             )
             db.add(new_row)
@@ -845,6 +861,7 @@ async def update_ciam_sso_settings(
             details={"changed_fields": changed_fields, "ip": client_ip},
             triggered_by=f"user:{current_user.username}",
             db=db,
+            ip_address=client_ip,
         )
 
     refreshed = await get_ciam_settings(db, force_refresh=True)
@@ -861,6 +878,8 @@ async def update_ciam_sso_settings(
             "ciam_ad_gateway_url": refreshed["ciam_ad_gateway_url"],
             "ciam_auto_provision_group": refreshed["ciam_auto_provision_group"],
             "ciam_session_ttl_minutes": refreshed["ciam_session_ttl_minutes"],
+            "ciam_idle_timeout_minutes": refreshed["ciam_idle_timeout_minutes"],
+            "ciam_idle_warning_seconds": refreshed["ciam_idle_warning_seconds"],
             "ciam_allowed_ips": refreshed.get("ciam_allowed_ips", ""),
         },
     }

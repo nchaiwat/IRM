@@ -104,6 +104,13 @@ async def run_ddl_migrations():
             END IF;
         END $$;""",
         "DELETE FROM system_settings WHERE key = 'pu_remind_recipient_emails';",
+
+        # transaction_logs.ip_address (Enterprise CIAM v2.15.0 Mandatory Client IP Logging)
+        "ALTER TABLE transaction_logs ADD COLUMN IF NOT EXISTS ip_address VARCHAR(50) DEFAULT '127.0.0.1 (SYSTEM)';",
+        "UPDATE transaction_logs SET ip_address = '127.0.0.1 (SYSTEM)' WHERE ip_address IS NULL OR TRIM(ip_address) = '';",
+        "ALTER TABLE transaction_logs ALTER COLUMN ip_address SET DEFAULT '127.0.0.1 (SYSTEM)';",
+        "ALTER TABLE transaction_logs ALTER COLUMN ip_address SET NOT NULL;",
+        "CREATE INDEX IF NOT EXISTS idx_trans_logs_ip ON transaction_logs(ip_address);",
     ]
 
     for sql in migrations:
@@ -315,6 +322,8 @@ async def seed_data():
                 ("ciam_ad_gateway_url", "http://192.168.12.11:3100", "URL เซิร์ฟเวอร์ AD Gateway ภายในองค์กรสำหรับโหมดฉุกเฉิน", "central_iam", "string"),
                 ("ciam_auto_provision_group", "PU User", "กลุ่มสิทธิ์เริ่มต้นสำหรับพนักงานใหม่ที่ล็อกอินผ่าน SSO ครั้งแรก", "central_iam", "string"),
                 ("ciam_session_ttl_minutes", "480", "อายุ Access Token ประจำระบบ IRM (นาที)", "central_iam", "integer"),
+                ("ciam_idle_timeout_minutes", "30", "ระยะเวลาที่อนุญาตให้ผู้ใช้ไม่มีการใช้งาน (Idle Timeout) ก่อนตัดเซสชันอัตโนมัติ (นาที)", "central_iam", "integer"),
+                ("ciam_idle_warning_seconds", "60", "ระยะเวลานับถอยหลังแจ้งเตือนก่อนตัดเซสชันอัตโนมัติ (วินาที)", "central_iam", "integer"),
                 ("ciam_allowed_ips", "157.173.219.153", "IP ของเซิร์ฟเวอร์ Central IAM ที่อนุญาตให้เชื่อมต่อ (คั่นด้วยจุลภาค หรือเว้นว่างเพื่อรับทุก IP)", "central_iam", "string"),
                 # In-App AI Copilot & MCP Tools Settings (v2.8.0 Standard - Zero .env)
                 ("ai_copilot_enabled", "false", "สวิตช์หลักเปิด/ปิดการแสดงผลหน้า Chat หรือ Floating Widget ประจำระบบลูก", "ai_copilot", "boolean"),

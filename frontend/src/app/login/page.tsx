@@ -17,6 +17,7 @@ export default function LoginPage() {
   const [corporateFax, setCorporateFax] = useState('');
   const [securityHoney, setSecurityHoney] = useState('');
   const [renderTs, setRenderTs] = useState<number>(0);
+  const [idleTimeoutNotice, setIdleTimeoutNotice] = useState(false);
   const [ssoConfig, setSsoConfig] = useState<{
     sso_enabled: boolean;
     break_glass_active: boolean;
@@ -27,6 +28,10 @@ export default function LoginPage() {
   // Load remembered username from localStorage on mount & check SSO status
   useEffect(() => {
     setRenderTs(Date.now());
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reason') === 'idle_timeout') {
+      setIdleTimeoutNotice(true);
+    }
     const savedUsername = localStorage.getItem('irm_remembered_username');
     const savedRememberState = localStorage.getItem('irm_remember_me');
 
@@ -163,6 +168,16 @@ export default function LoginPage() {
             <div className="leading-relaxed">
               <strong className="block font-semibold text-amber-200">โหมดฉุกเฉิน (Break-Glass Active)</strong>
               ระบบกำลังทำงานในโหมดฉุกเฉิน กรุณาใช้รหัสผ่าน Active Directory หรือ Local ของ IRM
+            </div>
+          </div>
+        )}
+
+        {/* Idle Timeout Expired Notice (CIAM Spec v2.15.0, Section 14.3) */}
+        {idleTimeoutNotice && (
+          <div className="mb-5 p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-start gap-2.5 text-amber-200 text-xs">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+            <div className="leading-relaxed">
+              เซสชันของคุณหมดอายุเนื่องจากไม่มีการใช้งานระบบเกินระยะเวลาที่กำหนด (Idle Timeout) กรุณาเข้าสู่ระบบใหม่อีกครั้ง
             </div>
           </div>
         )}

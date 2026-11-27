@@ -19,6 +19,8 @@ from app.services.ciam_sso_client import CiamSsoClient
 
 logger = logging.getLogger("ciam.config_service")
 
+CIAM_FRAMEWORK_VERSION = "2.15.0"
+
 # In-memory dynamic cache
 _CACHED_CIAM_SETTINGS: Optional[Dict[str, Any]] = None
 _CACHE_TIMESTAMP: float = 0.0
@@ -34,6 +36,8 @@ CIAM_DEFAULTS = {
     "ciam_ad_gateway_url": "http://192.168.12.11:3100",
     "ciam_auto_provision_group": "PU User",
     "ciam_session_ttl_minutes": 480,
+    "ciam_idle_timeout_minutes": 30,
+    "ciam_idle_warning_seconds": 60,
     "ciam_allowed_ips": "",
 }
 
@@ -73,6 +77,18 @@ async def get_ciam_settings(db: AsyncSession, force_refresh: bool = False) -> Di
                 config[row.key] = int(val) if val else 480
             except (ValueError, TypeError):
                 config[row.key] = 480
+        elif row.key == "ciam_idle_timeout_minutes":
+            try:
+                parsed = int(val) if val else 30
+                config[row.key] = max(5, min(480, parsed))
+            except (ValueError, TypeError):
+                config[row.key] = 30
+        elif row.key == "ciam_idle_warning_seconds":
+            try:
+                parsed = int(val) if val else 60
+                config[row.key] = max(15, min(300, parsed))
+            except (ValueError, TypeError):
+                config[row.key] = 60
         elif row.key in config:
             if val is not None and val.strip() != "":
                 config[row.key] = val.strip()

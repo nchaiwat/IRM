@@ -99,6 +99,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const login = async (accessToken: string, refreshToken: string) => {
     localStorage.setItem('irm_access_token', accessToken);
     localStorage.setItem('irm_refresh_token', refreshToken);
+    localStorage.setItem('irm_last_activity_at', String(Date.now()));
     try {
       const res = await api.get<UserMe>('/api/auth/me');
       setUser(res.data);
@@ -113,14 +114,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const logout = () => {
     const authProvider = typeof window !== 'undefined' ? localStorage.getItem('irm_auth_provider') : null;
+    const token = typeof window !== 'undefined' ? localStorage.getItem('irm_access_token') : null;
     const portalUrl =
       (typeof window !== 'undefined' && localStorage.getItem('irm_ciam_portal_url')) ||
       'https://ciam.windowasia.com/portal';
+
+    if (token && typeof window !== 'undefined') {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
+      }).catch(() => {});
+    }
 
     if (typeof window !== 'undefined') {
       localStorage.removeItem('irm_access_token');
       localStorage.removeItem('irm_refresh_token');
       localStorage.removeItem('irm_auth_provider');
+      localStorage.removeItem('irm_last_activity_at');
     }
     setUser(null);
 

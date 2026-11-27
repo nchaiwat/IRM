@@ -27,6 +27,7 @@ class LogItemResponse(BaseModel):
     category: str
     action: str
     status: str
+    ip_address: str = "127.0.0.1 (SYSTEM)"
     message: str
     details: Optional[str] = None
     records_count: int
@@ -87,6 +88,7 @@ async def list_transaction_logs(
             (TransactionLog.message.ilike(s))
             | (TransactionLog.action.ilike(s))
             | (TransactionLog.triggered_by.ilike(s))
+            | (TransactionLog.ip_address.ilike(s))
             | (TransactionLog.details.ilike(s))
         )
 

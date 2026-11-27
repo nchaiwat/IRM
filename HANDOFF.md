@@ -1,20 +1,36 @@
 # 📌 IRM System — HANDOFF & PROGRESS LOG
 
-> **วันที่บันทึก:** 14 พฤศจิกายน 2026 (16:00 น.)  
-> **สถานะโครงการ:** Production-Ready, Central IAM Specification v2.12.0 Implemented & Hardened (`https://irm.windowasia.com`)  
+> **วันที่บันทึก:** 27 พฤศจิกายน 2026 (15:40 น.)  
+> **สถานะโครงการ:** Production-Ready, Central IAM Specification v2.15.0 Implemented & Hardened (`https://irm.windowasia.com`)  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
-> **Latest Commit:** Next on `main` — CIAM Origin IP `157.173.219.153` Whitelist & SSO Audit Log Fix (built on `07780a2`)  
+> **Latest Commit:** Next on `main` — Enterprise CIAM Specification v2.15.0 Compliance (`efc8b24` base)  
 > **VPS Hostinger Path:** `/var/www/Irm`  
 
 ---
 
 ## 🎯 1. ภาพรวมระบบ (System Overview)
 
-ระบบ **IRM (Incoming Raw Material Management System)** ของบริษัท วินโดว์ เอเชีย จำกัด (มหาชน) ทำหน้าที่เชื่อมโยงข้อมูล PO วัตถุดิบ 7 กลุ่มหลักจาก **SAP Business One** ส่งต่อให้ Supplier ระบุวันส่งมอบผ่าน **Cryptographic Portal**, วางแผนนัดหมายลง **ปฏิทินส่งของ (Calendar)**, พิมพ์ใบตรวจรับสินค้าจริง (**Receiving Checklist**), แจ้งเตือนยอดวัตถุดิบเข้าประจำวันรายบุคคลผ่าน **Telegram Direct Message (DM)**, ส่งอีเมลสรุปงานและไฟล์แนบ Excel 2 Sheet ให้ทีมจัดซื้อ (**PU Reminder Email**), ส่งต่อข้อมูลให้ระบบ **QMS**, รองรับการยืนยันตัวตนระดับองค์กรผ่าน **Central IAM (OAuth2 / OIDC SSO)** พร้อม Break-Glass Mode, ระบบ **In-App AI Copilot & Read-Only MCP Tools (Enterprise Standard v2.8.0)** และมาตรฐานความปลอดภัยล่าสุดตาม **Central IAM Specification v2.12.0** (90-Day Local Password Policy, In-App Bot Defense 3 ชั้น, RFC 9700 Seamless Launchpad)
+ระบบ **IRM (Incoming Raw Material Management System)** ของบริษัท วินโดว์ เอเชีย จำกัด (มหาชน) ทำหน้าที่เชื่อมโยงข้อมูล PO วัตถุดิบ 7 กลุ่มหลักจาก **SAP Business One** ส่งต่อให้ Supplier ระบุวันส่งมอบผ่าน **Cryptographic Portal**, วางแผนนัดหมายลง **ปฏิทินส่งของ (Calendar)**, พิมพ์ใบตรวจรับสินค้าจริง (**Receiving Checklist**), แจ้งเตือนยอดวัตถุดิบเข้าประจำวันรายบุคคลผ่าน **Telegram Direct Message (DM)**, ส่งอีเมลสรุปงานและไฟล์แนบ Excel 2 Sheet ให้ทีมจัดซื้อ (**PU Reminder Email**), ส่งต่อข้อมูลให้ระบบ **QMS**, รองรับการยืนยันตัวตนระดับองค์กรผ่าน **Central IAM (OAuth2 / OIDC SSO)** พร้อม Break-Glass Mode, ระบบ **In-App AI Copilot & Read-Only MCP Tools (Enterprise Standard v2.8.0)** และมาตรฐานความปลอดภัยล่าสุดตาม **Central IAM Specification v2.15.0** (Configurable Per-App Idle Session Timeout, Mandatory Transaction IP Logging, Framework Version `2.15.0` Handshake, Local Account Provisioning, Least Privilege, 90-Day Local Password Policy, In-App Bot Defense 3 ชั้น, RFC 9700 Seamless Launchpad)
 
 ---
 
-## 🏗️ 2. สรุปความคืบหน้าและการพัฒนางานล่าสุด (12 พฤศจิกายน 2026)
+## 🏗️ 2. สรุปความคืบหน้าและการพัฒนางานล่าสุด (27 พฤศจิกายน 2026)
+
+### 0) 🚀 มาตรฐาน Central IAM Enterprise Specification v2.15.0 (27 พฤศจิกายน 2026)
+* **Configurable Per-App Idle Session Timeout (หมวด H — v2.14.0 / v2.15.0):**
+  * Seed คีย์ `ciam_idle_timeout_minutes` (default `30`, 5–480 นาที) และ `ciam_idle_warning_seconds` (default `60`, 15–300 วินาที) ใน `system_settings`
+  * เพิ่ม [`session_activity_service.py`](file:///d:/Python/IRM/backend/app/services/session_activity_service.py) ติดตาม `last_activity_at` และ `revoked_at` ใน Redis พร้อม In-Memory Fallback
+  * บังคับตรวจ Inactivity + Revocation ใน [`dependencies.py`](file:///d:/Python/IRM/backend/app/dependencies.py) (ส่ง `HTTP 401` + `X-Session-Expired: idle_timeout` + Audit Log `TO-01`) และใช้ `ciam_session_ttl_minutes` เป็น JWT Access Token TTL
+  * เพิ่ม `POST /api/auth/heartbeat` และ `POST /api/auth/logout` ใน [`auth.py`](file:///d:/Python/IRM/backend/app/routers/auth.py)
+  * ฝั่ง Frontend เพิ่ม Hook [`useIdleTimeout.ts`](file:///d:/Python/IRM/frontend/src/hooks/useIdleTimeout.ts), Modal แจ้งเตือนนับถอยหลัง [`IdleTimeoutWarningModal.tsx`](file:///d:/Python/IRM/frontend/src/components/common/IdleTimeoutWarningModal.tsx), Interceptor ตรวจ `x-session-expired` ใน [`api.ts`](file:///d:/Python/IRM/frontend/src/lib/api.ts), แบนเนอร์แจ้งเตือนบน [`login/page.tsx`](file:///d:/Python/IRM/frontend/src/app/login/page.tsx) และช่องตั้งค่าบน [`admin/settings/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/settings/page.tsx)
+* **Mandatory Audit Trail `ip_address` Logging (Section 2.2 & 4 — v2.15.0):**
+  * เพิ่มคอลัมน์ `ip_address VARCHAR(50) NOT NULL` + Index `idx_trans_logs_ip` ใน [`transaction_log.py`](file:///d:/Python/IRM/backend/app/models/transaction_log.py), [`init_db.py`](file:///d:/Python/IRM/backend/app/init_db.py), และสคริปต์ [`add_ciam_v215_schema.py`](file:///d:/Python/IRM/backend/app/migrations/add_ciam_v215_schema.py)
+  * เพิ่ม [`request_context.py`](file:///d:/Python/IRM/backend/app/utils/request_context.py) + Middleware ใน [`main.py`](file:///d:/Python/IRM/backend/app/main.py) สกัด Client IP ตัวแรกจาก Proxy Header และอัปเดต [`log_service.py`](file:///d:/Python/IRM/backend/app/services/log_service.py) ให้ใช้ `'127.0.0.1 (SYSTEM)'` สำหรับ Background Jobs เสมอ
+  * แสดงผล ค้นหา และ Export CSV คอลัมน์ `Client IP` รวมถึง Badge `ciam_sso` / `security_break_glass` / `system_setting` ใน [`admin/logs/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/logs/page.tsx)
+* **Framework Version `2.15.0` Handshake, Group C Directory Fixes & Security Hardening (v2.11–v2.15):**
+  * เพิ่ม `framework_version: "2.15.0"` และ Header `X-CIAM-Framework-Version: 2.15.0` ใน `GET /api/v1/directory/accounts` และ `GET /api/auth/sso/config`
+  * [`central_management.py`](file:///d:/Python/IRM/backend/app/routers/central_management.py): รองรับ Fallback path `/api/directory/accounts`, แก้ `Query(..., alias="status")`, รองรับ `password` + `must_change_password` สำหรับ Local Account, แก้ Default Group Fallback เป็น `ciam_auto_provision_group` (`PU User` / `Viewer`) แทน `Admin` (Least Privilege), ป้องกันการระงับบัญชีฉุกเฉิน และ Revoke Session ทันทีเมื่อ Offboard
+  * ล็อคสิทธิ์ Admin + แจ้งเตือน Telegram บน `/api/auth/sso/break-glass-toggle` ใน [`sso.py`](file:///d:/Python/IRM/backend/app/routers/sso.py) และปิดการส่ง Raw Secret ใน `GET /api/settings/ciam-sso` และ `GET /api/settings/ai`
 
 ### 1) 🔒 มาตรฐานความปลอดภัยรหัสผ่านบัญชีท้องถิ่น 90 วัน (หมวด G v2.12.0)
 * **โมเดลผู้ใช้ & การย้ายฐานข้อมูล:**
@@ -104,19 +120,10 @@
 ## 🚀 5. คำสั่งอัปเดตและ Rebuild ระบบบน VPS Hostinger (`/var/www/Irm`)
 
 ```bash
-# 1. ไปที่โฟลเดอร์โปรเจกต์ IRM บน VPS
 cd /var/www/Irm
-
-# 2. ดึงโค้ดล่าสุดจาก GitHub main branch
 git pull origin main
-
-# 3. อัปเดตโครงสร้างตารางผู้ใช้ในกรณีคอลัมน์ยังไม่ถูกสร้าง
-docker exec -i irm-db psql -U irm -d irm -c "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ DEFAULT NOW(); ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE; UPDATE users SET password_changed_at = COALESCE(created_at, NOW()) WHERE password_changed_at IS NULL;"
-
-# 4. สั่ง Rebuild คอนเทนเนอร์ Backend
-docker compose up -d --build irm-backend
-
-# 5. ตรวจสอบสถานะการทำงานของคอนเทนเนอร์และอ่าน Log ล่าสุด
+docker exec -i irm-backend python -m app.migrations.add_ciam_v215_schema
+docker compose up -d --build irm-backend irm-frontend
 docker compose ps
 docker compose logs irm-backend --tail 25
 ```
@@ -126,12 +133,12 @@ docker compose logs irm-backend --tail 25
 ## 📌 6. Checkpoint สำหรับการเริ่มงานในครั้งหน้า (Next Session)
 
 * **สถานะความพร้อมของโค้ด (Code Readiness):**
-  * `python -m py_compile` ผ่านสมบูรณ์ทุกไฟล์ใน `backend/app` (100% PASS)
-  * `npm run build` ใน `frontend` สำเร็จครบ 20/20 Static Pages (100% PASS)
-  * Git Commits ทั้งหมดถูก Push ขึ้น GitHub `main` เรียบร้อยแล้ว (Latest Commit: `07780a2`)
+  * `python -m py_compile` และ `ast.parse` ผ่านสมบูรณ์ทุกไฟล์ใน `backend/app` (66 ไฟล์)
+  * `npm run build` ใน `frontend` สำเร็จครบ 20/20 Static Pages
+  * รองรับมาตรฐาน **Central IAM Enterprise Specification v2.15.0** ครบถ้วน
 * **จุดที่ต้องตรวจสอบต่อเมื่อกลับมาพัฒนา (Verification on Return):**
-  1. รันคำสั่งในข้อ 5 บน VPS เพื่อให้ `irm-backend` นำ Image ที่ Build ใหม่ขึ้นทำงาน
-  2. ตรวจสอบสถานะว่า `irm-backend` อยู่ในสถานะ `Up` (พอร์ต 8000 ให้บริการปกติ)
-  3. ทดสอบ Login ด้วยบัญชีปกติ เช่น `Chaiwat.N` หรือ `admin`
-  4. ทดสอบการเข้าสู่ระบบผ่าน Central IAM Single Sign-On จากหน้า Portal (`https://ciam.windowasia.com/portal`)
-  5. ทดสอบการเปิดหน้า System Settings และตรวจเช็คสถานะ SSO และ AI Copilot
+  1. รันคำสั่งในข้อ 5 บน VPS เพื่อให้ DB อัปเดตคอลัมน์ `transaction_logs.ip_address` และ rebuild `irm-backend` + `irm-frontend`
+  2. ตรวจสอบสถานะว่า `irm-backend` และ `irm-frontend` อยู่ในสถานะ `Up`
+  3. ทดสอบ Login ด้วยบัญชีปกติ และตรวจสอบหน้า `Transaction Logs` ว่าคอลัมน์ `Client IP` แสดงผลครบ
+  4. ทดสอบการเข้าสู่ระบบผ่าน Central IAM Single Sign-On และตรวจสอบ Header `X-CIAM-Framework-Version: 2.15.0`
+  5. ทดสอบ Idle Timeout Warning Modal และการตั้งค่า Idle Timeout ในหน้า System Settings

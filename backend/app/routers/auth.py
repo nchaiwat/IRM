@@ -2,10 +2,11 @@
 Auth Router — Login, Token Refresh, and Me endpoints.
 """
 
-from datetime import datetime, timezone
-from typing import Annotated
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from jose import jwt
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,7 +26,9 @@ from app.schemas.auth import (
     UserMeResponse,
 )
 from app.services.ad_service import get_ad_settings, verify_ad_credentials
+from app.services.ciam_config_service import get_ciam_settings
 from app.services.log_service import record_transaction_log
+from app.services.session_activity_service import check_and_slide_session, revoke_user_sessions, touch_session_activity
 from app.utils.bot_defense import extract_client_ip, spoke_rate_limiter
 from app.utils.password_policy import is_password_expired, validate_password_complexity
 from app.utils.security import (
@@ -347,7 +350,14 @@ async def login(
         print(f"⚠️ Notice: Skipping last_login_at update: {e}")
         await db.rollback()
 
-    access_token = create_access_token(subject=user.username)
+    ciam_cfg = await get_ciam_settings(db)
+    ttl_minutes = int(ciam_cfg.get("ciam_session_ttl_minutes", 480))
+    await touch_session_activity(user.username, clear_revocation=True)
+
+    access_token = create_access_token(
+        subject=user.username,
+        expires_delta=timedelta(minutes=ttl_minutes),
+    )
     refresh_token = create_refresh_token(subject=user.username)
 
     return TokenResponse(
@@ -383,7 +393,35 @@ async def refresh_token(
             detail="User not found or deactivated",
         )
 
-    new_access_token = create_access_token(subject=user.username)
+    ciam_cfg = await get_ciam_settings(db)
+    idle_minutes = int(ciam_cfg.get("ciam_idle_timeout_minutes", 30))
+    ttl_minutes = int(ciam_cfg.get("ciam_session_ttl_minutes", 480))
+
+    ok, reason = await check_and_slide_session(user.username, payload.get("iat"), idle_minutes)
+    if not ok:
+        if reason == "idle_timeout":
+            await record_transaction_log(
+                category="ciam_sso",
+                action="session_idle_timeout",
+                status="info",
+                message=f"ระบบตัดเซสชันและออกจากระบบอัตโนมัติเนื่องจากไม่มีการใช้งานเกิน {idle_minutes} นาที (Idle Timeout)",
+                details={"idle_minutes": idle_minutes, "user": user.username},
+                triggered_by="system:idle_timeout",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"เซสชันหมดอายุเนื่องจากไม่มีการใช้งานเกิน {idle_minutes} นาที (Idle Timeout กรุณาเข้าสู่ระบบใหม่)",
+                headers={"X-Session-Expired": "idle_timeout"},
+            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has been revoked",
+        )
+
+    new_access_token = create_access_token(
+        subject=user.username,
+        expires_delta=timedelta(minutes=ttl_minutes),
+    )
     new_refresh_token = create_refresh_token(subject=user.username)
 
     return TokenResponse(
@@ -391,6 +429,73 @@ async def refresh_token(
         refresh_token=new_refresh_token,
         token_type="bearer",
     )
+
+
+@router.post("/heartbeat")
+async def session_heartbeat(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Extend active user session and reset server-side idle inactivity timer."""
+    ciam_cfg = await get_ciam_settings(db)
+    return {
+        "status": "ok",
+        "username": current_user.username,
+        "idle_timeout_minutes": int(ciam_cfg.get("ciam_idle_timeout_minutes", 30)),
+        "idle_warning_seconds": int(ciam_cfg.get("ciam_idle_warning_seconds", 60)),
+    }
+
+
+@router.post("/logout")
+async def logout_session(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    reason: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+):
+    """Invalidate active server-side session and record logout or idle_timeout audit trail."""
+    client_ip = extract_client_ip(request)
+    username: Optional[str] = None
+
+    if authorization and authorization.lower().startswith("bearer "):
+        raw_token = authorization.split(" ", 1)[1].strip()
+        decoded = decode_token(raw_token)
+        if decoded and decoded.get("sub"):
+            username = str(decoded.get("sub"))
+        else:
+            try:
+                unverified = jwt.get_unverified_claims(raw_token)
+                if unverified and unverified.get("sub"):
+                    username = str(unverified.get("sub"))
+            except Exception:
+                username = None
+
+    if username:
+        await revoke_user_sessions(username)
+        if reason == "idle_timeout":
+            ciam_cfg = await get_ciam_settings(db)
+            idle_minutes = int(ciam_cfg.get("ciam_idle_timeout_minutes", 30))
+            await record_transaction_log(
+                category="ciam_sso",
+                action="session_idle_timeout",
+                status="info",
+                message=f"ระบบตัดเซสชันและออกจากระบบอัตโนมัติเนื่องจากไม่มีการใช้งานเกิน {idle_minutes} นาที (Idle Timeout)",
+                details={"idle_minutes": idle_minutes, "user": username, "ip": client_ip},
+                triggered_by="system:idle_timeout",
+                ip_address=client_ip,
+            )
+        else:
+            await record_transaction_log(
+                category="user_auth",
+                action="logout",
+                status="info",
+                message=f"ผู้ใช้งาน '{username}' ออกจากระบบ",
+                details={"username": username, "ip": client_ip, "reason": reason or "manual"},
+                triggered_by=f"user:{username}",
+                ip_address=client_ip,
+            )
+
+    return {"status": "success", "message": "Session terminated"}
 
 
 @router.get("/me", response_model=UserMeResponse)

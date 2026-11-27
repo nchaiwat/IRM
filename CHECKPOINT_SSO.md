@@ -37,6 +37,10 @@
   - [x] **หมวด G (ข้อกำหนดที่ 13):** Local Password Policy & 90-Day Forced Rotation Framework (คอลัมน์ `password_changed_at`, `must_change_password`, Complexity 6 ข้อ, Endpoint `/api/auth/local/change-password`, และ `ForcedPasswordChangeModal`)
   - [x] **หมวด F (ข้อกำหนดที่ 12):** In-App 3-Layer Bot Defense (Sliding-Window IP Rate Limiter 10 req/60s, Decoy Honeypot `corporate_fax`/`security_honey`, Timing Velocity Guard < 400ms)
   - [x] **หมวด B.3:** RFC 9700 Seamless SSO Initiation Bounce (`/auth/start`) และรองรับ `code_verifier: Optional` ใน `/callback`
+- [x] **Step 7: มาตรฐาน Enterprise Central IAM v2.13.0–v2.15.0 (27/11/2026)**
+  - [x] **หมวด H (v2.14.0–v2.15.0):** Configurable Per-App Idle Session Timeout (`ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`), Backend `session_activity_service.py` + `get_current_user` (`X-Session-Expired: idle_timeout`), `/api/auth/heartbeat`, `/api/auth/logout`, Frontend `useIdleTimeout` + `IdleTimeoutWarningModal` + `/login?reason=idle_timeout` + Settings UI
+  - [x] **Section 2.2 & 4 (v2.15.0):** Mandatory `transaction_logs.ip_address VARCHAR(50) NOT NULL` + `idx_trans_logs_ip`, `request_context.py` + `'127.0.0.1 (SYSTEM)'` fallback, และแสดงผล/ค้นหา/Export CSV `Client IP` ใน `/admin/logs`
+  - [x] **v2.13.0 & Security Hardening:** `framework_version: "2.15.0"` + Header `X-CIAM-Framework-Version`, Local Account `password`/`must_change_password`, Least Privilege fallback, `/api/directory/accounts` fallback route, Admin Guard บน `/break-glass-toggle`, และ Mask Secret ใน GET Settings
 - [x] พร้อม Git Commit & Push เพื่อ Deploy ขึ้น VPS Hostinger (`/var/www/Irm`)
 
 ---
