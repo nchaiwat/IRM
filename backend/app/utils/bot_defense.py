@@ -7,9 +7,12 @@ In-App Bot Defense & Anti-Brute-Force Utility — Enterprise Central IAM Integra
 Compliant with ISO 27001 (Control A.9.4.2 & A.12.4.1).
 """
 
+import hashlib
+import hmac
+import secrets
 import threading
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from fastapi import Request
 
 DEFAULT_RATE_LIMIT = 10  # Max requests per window
@@ -77,3 +80,53 @@ def extract_client_ip(request: Request) -> str:
             if ip:
                 return ip
     return request.client.host if request.client else "127.0.0.1"
+
+
+def create_login_challenge(secret_key: str, min_elapsed_ms: int = 350) -> dict:
+    """Generate a server-signed HMAC challenge token for clock-skew-proof submission velocity verification."""
+    ts_ms = int(time.time() * 1000)
+    nonce = secrets.token_hex(8)
+    sig = hmac.new(
+        secret_key.encode("utf-8"),
+        f"{ts_ms}.{nonce}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return {
+        "challenge_token": f"{ts_ms}.{nonce}.{sig}",
+        "server_ts_ms": ts_ms,
+        "min_elapsed_ms": min_elapsed_ms,
+    }
+
+
+def verify_login_challenge(
+    token: str,
+    secret_key: str,
+    min_elapsed_ms: int = 350,
+    max_age_ms: int = 24 * 3600 * 1000,
+) -> Tuple[bool, Optional[int], str]:
+    """
+    Verify server-signed login challenge using server clock delta only.
+    Returns: (is_valid, delta_ms, reason_code)
+    """
+    parts = (token or "").strip().split(".")
+    if len(parts) != 3:
+        return False, None, "INVALID_SIGNATURE"
+
+    ts_str, nonce, sig = parts
+    if not ts_str.isdigit() or not nonce or not sig:
+        return False, None, "INVALID_SIGNATURE"
+
+    expected = hmac.new(
+        secret_key.encode("utf-8"),
+        f"{ts_str}.{nonce}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return False, None, "INVALID_SIGNATURE"
+
+    delta_ms = int(time.time() * 1000) - int(ts_str)
+    if delta_ms < min_elapsed_ms:
+        return False, delta_ms, "TOO_FAST"
+    if delta_ms > max_age_ms:
+        return False, delta_ms, "EXPIRED_CHALLENGE"
+    return True, delta_ms, "OK"

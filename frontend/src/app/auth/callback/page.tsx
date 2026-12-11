@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { REAUTH_REASON_KEY } from '@/lib/idle-logout';
 import { ShieldCheck, AlertTriangle, RefreshCw, CheckCircle2 } from 'lucide-react';
 
 function CallbackContent() {
@@ -59,6 +60,7 @@ function CallbackContent() {
         // Clean up session storage
         sessionStorage.removeItem('sso_code_verifier');
         sessionStorage.removeItem('sso_state');
+        sessionStorage.removeItem(REAUTH_REASON_KEY);
 
         setSuccess(true);
         setStatusText('ยืนยันตัวตนสำเร็จ! กำลังเข้าสู่ระบบ IRM...');

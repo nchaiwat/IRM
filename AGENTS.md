@@ -10,6 +10,7 @@
 1. `HANDOFF.md` — สถานะความคืบหน้าล่าสุด Git Commits และ Roadmap งานที่จะทำต่อใน IRM
 2. `MEMORY.md` — พอร์ต เน็ตเวิร์ก โครงสร้างฐานข้อมูล SAP B1 Integration และความปลอดภัยของ IRM
 3. `CHECKPOINT_SSO.md` — สถานะการเชื่อมต่อ OIDC SSO และ M2M กับ Central IAM
+4. `docs/blueprint/*.md` — พิมพ์เขียวระบบ Docs-as-Code (5 ไฟล์มาตรฐาน: สถาปัตยกรรม, โฟลว์, ฟังก์ชัน, ฐานข้อมูล/API, ข้อควรระวัง)
 
 ---
 
@@ -20,8 +21,11 @@
 - **Backend:** ตรวจสอบ Python code integrity และรัน test cases ที่เกี่ยวข้อง
 - **Frontend:** ตรวจสอบ TypeScript/React integrity
 
-### ขั้นที่ 2: บันทึกประวัติและอัปเดตเอกสารระบบ
-- อัปเดตบันทึกการเปลี่ยนแปลงใน `HANDOFF.md` และ `MEMORY.md`
+### ขั้นที่ 2: บันทึกประวัติและอัปเดตเอกสารระบบ (No Doc, No Done)
+- ทุกครั้งที่มีการเพิ่ม/แก้ไข API Route, Database Model, Service, Function หรือ Business Flow:
+  - **ต้องอัปเดตไฟล์ที่เกี่ยวข้องใน `docs/blueprint/*.md` ให้ตรงกับโค้ดจริง 100% ก่อน `git commit`**
+  - **Zero-Secrets Rule:** ห้ามใส่รหัสผ่าน, Secret Key, API Key, Token หรือ Connection String จริงลงใน `docs/blueprint/` เด็ดขาด
+- อัปเดตบันทึกการเปลี่ยนแปลงใน `HANDOFF.md`, `MEMORY.md` และ `CHECKPOINT_SSO.md`
 - ทำ `git add` และ `git commit` ด้วยข้อความ Conventional Commits
 - ดำเนินการ `git push origin main` หรือเตรียมคำสั่ง push ให้ผู้ใช้
 

@@ -1,7 +1,7 @@
 # 📌 IRM — Central IAM SSO Integration Checkpoint
 
 > บันทึกสถานะการพัฒนาระบบเชื่อมต่อ Central IAM SSO ตามเอกสาร `docs/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`  
-> อัปเดตล่าสุด: 11 กันยายน 2026 (เริ่มพัฒนา)
+> อัปเดตล่าสุด: 11 ธันวาคม 2026 (CIAM Specification v2.17.0 Compliant)
 
 ---
 
@@ -41,6 +41,10 @@
   - [x] **หมวด H (v2.14.0–v2.15.0):** Configurable Per-App Idle Session Timeout (`ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`), Backend `session_activity_service.py` + `get_current_user` (`X-Session-Expired: idle_timeout`), `/api/auth/heartbeat`, `/api/auth/logout`, Frontend `useIdleTimeout` + `IdleTimeoutWarningModal` + `/login?reason=idle_timeout` + Settings UI
   - [x] **Section 2.2 & 4 (v2.15.0):** Mandatory `transaction_logs.ip_address VARCHAR(50) NOT NULL` + `idx_trans_logs_ip`, `request_context.py` + `'127.0.0.1 (SYSTEM)'` fallback, และแสดงผล/ค้นหา/Export CSV `Client IP` ใน `/admin/logs`
   - [x] **v2.13.0 & Security Hardening:** `framework_version: "2.15.0"` + Header `X-CIAM-Framework-Version`, Local Account `password`/`must_change_password`, Least Privilege fallback, `/api/directory/accounts` fallback route, Admin Guard บน `/break-glass-toggle`, และ Mask Secret ใน GET Settings
+- [x] **Step 8: มาตรฐาน Enterprise Central IAM v2.16.0–v2.17.0 (11/12/2026)**
+  - [x] **หมวด H (v2.17.0):** Coordinated SSO Idle Logout (`/api/v1/oauth/logout?full_logout=1&reason=idle_timeout`), Mandatory `prompt=login&reason=idle_timeout`, Framework Version `"2.17.0"`, และ Strict OIDC `issuer` verification
+  - [x] **หมวด F (v2.16.0):** Clock-Skew-Proof Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`), Monotonic Fallback, `autoComplete` Password Manager Compatibility, Rate Limit บน `/api/auth/sso/callback`, `BG-02` Log, แบนเนอร์ Break-Glass และ Mask Secrets ใน `GET /api/settings`
+  - [x] **หมวด I (v2.16.0):** Docs-as-Code 5 ไฟล์ใน `docs/blueprint/*.md` (Zero Secrets + Docker Mount), Admin-Only API `GET /api/v1/system/blueprint` & `/export`, หน้า `/admin/settings/blueprint` (Mermaid + Search + Export `.md` + Print/PDF), และกฎ "No Doc, No Done" ใน `AGENTS.md`
 - [x] พร้อม Git Commit & Push เพื่อ Deploy ขึ้น VPS Hostinger (`/var/www/Irm`)
 
 ---

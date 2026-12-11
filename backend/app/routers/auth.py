@@ -5,11 +5,12 @@ Auth Router — Login, Token Refresh, and Me endpoints.
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from jose import jwt
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_db
 from app.dependencies import get_current_user, get_effective_user_allowed_groups
 from app.models.auth_matrix import AuthMatrix
@@ -29,7 +30,12 @@ from app.services.ad_service import get_ad_settings, verify_ad_credentials
 from app.services.ciam_config_service import get_ciam_settings
 from app.services.log_service import record_transaction_log
 from app.services.session_activity_service import check_and_slide_session, revoke_user_sessions, touch_session_activity
-from app.utils.bot_defense import extract_client_ip, spoke_rate_limiter
+from app.utils.bot_defense import (
+    create_login_challenge,
+    extract_client_ip,
+    spoke_rate_limiter,
+    verify_login_challenge,
+)
 from app.utils.password_policy import is_password_expired, validate_password_complexity
 from app.utils.security import (
     create_access_token,
@@ -40,6 +46,15 @@ from app.utils.security import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+auth_v1_router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
+
+
+@router.get("/login-challenge")
+@auth_v1_router.get("/login-challenge")
+async def get_login_challenge(response: Response):
+    """Issue a server-signed HMAC challenge for clock-skew-proof Layer 3 Bot Timing Guard (CIAM v2.16.0)."""
+    response.headers["Cache-Control"] = "no-store"
+    return create_login_challenge(get_settings().JWT_SECRET_KEY)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -95,24 +110,48 @@ async def login(
         )
 
     # ──────────────────────────────────────────────────────────────────────────
-    # Layer 3: Submission Velocity & Timing Guard (< 400ms rejection)
+    # Layer 3: Clock-Skew-Proof Submission Velocity & Timing Guard (CIAM v2.16.0)
     # ──────────────────────────────────────────────────────────────────────────
-    if req.form_render_ts:
-        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-        delta_ms = now_ms - req.form_render_ts
-        if delta_ms < 400 or delta_ms < -10000:
+    if req.login_challenge:
+        ok, delta_ms, challenge_reason = verify_login_challenge(
+            req.login_challenge,
+            get_settings().JWT_SECRET_KEY,
+            min_elapsed_ms=350,
+        )
+        if not ok:
             await record_transaction_log(
                 category="user_auth",
                 action="bot_timing_violation",
                 status="failed",
-                message=f"ตรวจพบความเร็วการส่งข้อมูลผิดปกติของระบบอัตโนมัติ ({delta_ms}ms < 400ms) จาก IP: {client_ip}",
-                details={"ip": client_ip, "delta_ms": delta_ms, "form_render_ts": req.form_render_ts, "username": username_clean},
+                message=f"ตรวจพบความผิดปกติของการส่งฟอร์ม ({challenge_reason}, {delta_ms}ms) จาก IP: {client_ip}",
+                details={"ip": client_ip, "delta_ms": delta_ms, "reason": challenge_reason, "username": username_clean},
                 triggered_by=f"ip:{client_ip}",
+                ip_address=client_ip,
+            )
+            headers = (
+                {"X-Challenge-Expired": "1"}
+                if challenge_reason in ("EXPIRED_CHALLENGE", "INVALID_SIGNATURE")
+                else None
             )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติของระบบอัตโนมัติ (Automated submission rejected)",
+                detail="ตรวจพบความผิดปกติของการส่งฟอร์ม กรุณาลองใหม่อีกครั้ง",
+                headers=headers,
             )
+    elif req.client_elapsed_ms is not None and req.client_elapsed_ms < 350:
+        await record_transaction_log(
+            category="user_auth",
+            action="bot_timing_violation",
+            status="failed",
+            message=f"ตรวจพบความเร็วการส่งข้อมูลผิดปกติของระบบอัตโนมัติ ({req.client_elapsed_ms}ms < 350ms) จาก IP: {client_ip}",
+            details={"ip": client_ip, "client_elapsed_ms": req.client_elapsed_ms, "username": username_clean},
+            triggered_by=f"ip:{client_ip}",
+            ip_address=client_ip,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติของระบบอัตโนมัติ (Automated submission rejected)",
+        )
 
     stmt = select(User).where(func.lower(User.username) == username_clean.lower())
 
@@ -252,20 +291,38 @@ async def login(
 
         # AD Login Success
         print(f"🔑 AD Login successful for '{username_clean}'")
+        ciam_cfg_bg = await get_ciam_settings(db)
         try:
-            await record_transaction_log(
-                category="user_auth",
-                action="login_ad",
-                status="success",
-                message=f"เข้าสู่ระบบผ่าน Active Directory (AD) สำเร็จ",
-                details={
-                    "username": username_clean,
-                    "auth_method": "AD",
-                    "department": user.department,
-                    "ip": client_ip,
-                },
-                triggered_by=f"user:{username_clean}",
-            )
+            if ciam_cfg_bg.get("ciam_break_glass_active"):
+                await record_transaction_log(
+                    category="security_break_glass",
+                    action="fallback_ad_login",
+                    status="success",
+                    message=f"เข้าสู่ระบบผ่าน AD Gateway สำรองในช่วง Break-Glass: '{username_clean}'",
+                    details={
+                        "username": username_clean,
+                        "gateway": ciam_cfg_bg.get("ciam_ad_gateway_url"),
+                        "department": user.department,
+                        "ip": client_ip,
+                    },
+                    triggered_by=f"user:{username_clean}",
+                    ip_address=client_ip,
+                )
+            else:
+                await record_transaction_log(
+                    category="user_auth",
+                    action="login_ad",
+                    status="success",
+                    message=f"เข้าสู่ระบบผ่าน Active Directory (AD) สำเร็จ",
+                    details={
+                        "username": username_clean,
+                        "auth_method": "AD",
+                        "department": user.department,
+                        "ip": client_ip,
+                    },
+                    triggered_by=f"user:{username_clean}",
+                    ip_address=client_ip,
+                )
         except Exception as log_err:
             print(f"⚠️ Could not write login_ad success log: {log_err}")
 
@@ -287,6 +344,25 @@ async def login(
                     user.use_ad_auth = True
                     await db.commit()
                     print(f"🔑 AD Fallback Login successful for user '{username_clean}' (switched to AD auth)")
+                    ciam_cfg_bg = await get_ciam_settings(db)
+                    if ciam_cfg_bg.get("ciam_break_glass_active"):
+                        try:
+                            await record_transaction_log(
+                                category="security_break_glass",
+                                action="fallback_ad_login",
+                                status="success",
+                                message=f"เข้าสู่ระบบผ่าน AD Gateway สำรองในช่วง Break-Glass: '{username_clean}'",
+                                details={
+                                    "username": username_clean,
+                                    "gateway": ciam_cfg_bg.get("ciam_ad_gateway_url"),
+                                    "department": user.department,
+                                    "ip": client_ip,
+                                },
+                                triggered_by=f"user:{username_clean}",
+                                ip_address=client_ip,
+                            )
+                        except Exception:
+                            pass
 
         if not local_matched:
             print(f"❌ Password mismatch for user '{username_clean}'")

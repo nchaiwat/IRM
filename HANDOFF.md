@@ -1,9 +1,9 @@
 # 📌 IRM System — HANDOFF & PROGRESS LOG
 
-> **วันที่บันทึก:** 27 พฤศจิกายน 2026 (15:47 น.)  
-> **สถานะโครงการ:** Production-Ready, Central IAM Specification v2.15.0 Implemented & Hardened (`https://irm.windowasia.com`)  
+> **วันที่บันทึก:** 11 ธันวาคม 2026  
+> **สถานะโครงการ:** Production-Ready, Central IAM Specification v2.17.0 Compliant (`https://irm.windowasia.com`)  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
-> **Latest Commit:** `d5602ac` (`feat(ciam): implement Enterprise CIAM Integration v2.15.0 compliance`)  
+> **Latest Standard:** Enterprise CIAM Integration v2.17.0 (Coordinated SSO Idle Logout, `prompt=login`, Clock-Skew-Proof HMAC Bot Defense & Docs-as-Code Admin Blueprint)  
 > **VPS Hostinger Path:** `/var/www/Irm`  
 
 ---
@@ -14,7 +14,22 @@
 
 ---
 
-## 🏗️ 2. สรุปความคืบหน้าและการพัฒนางานล่าสุด (27 พฤศจิกายน 2026)
+## 🏗️ 2. สรุปความคืบหน้าและการพัฒนางานล่าสุด
+
+### -1) 🔐 มาตรฐาน Central IAM Enterprise Specification v2.16.0 – v2.17.0 (11 ธันวาคม 2026)
+* **Coordinated Cross-App Idle Timeout & Mandatory `prompt=login` (หมวด H — v2.17.0):**
+  * อัปเกรด `CIAM_FRAMEWORK_VERSION = "2.17.0"` ใน [`ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py)
+  * เพิ่มการรองรับ `prompt` และ `reason` ใน [`sso.py`](file:///d:/Python/IRM/backend/app/routers/sso.py) และ [`ciam_sso_client.py`](file:///d:/Python/IRM/backend/app/services/ciam_sso_client.py) พร้อมบังคับตรวจสอบ OIDC `issuer` (`verify_iss: True`) ใน `verify_id_token`
+  * เพิ่ม [`idle-logout.ts`](file:///d:/Python/IRM/frontend/src/lib/idle-logout.ts) (`triggerCoordinatedIdleLogout`) เชื่อมใน [`layout.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/layout.tsx) และ [`api.ts`](file:///d:/Python/IRM/frontend/src/lib/api.ts): เมื่อเกิด `idle_timeout` จะล้างเซสชันฝั่ง IRM, ยิง `POST /api/auth/logout?reason=idle_timeout`, และ Redirect ผ่าน `{ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=...`
+  * หน้า [`login/page.tsx`](file:///d:/Python/IRM/frontend/src/app/login/page.tsx) และ [`auth/start/page.tsx`](file:///d:/Python/IRM/frontend/src/app/auth/start/page.tsx) แนบ `prompt=login&reason=idle_timeout` เมื่อ Re-auth หลัง Idle Timeout และล้าง Flag ใน [`auth/callback/page.tsx`](file:///d:/Python/IRM/frontend/src/app/auth/callback/page.tsx) / [`auth-context.tsx`](file:///d:/Python/IRM/frontend/src/lib/auth-context.tsx)
+* **Clock-Skew-Proof HMAC Bot Defense & Security Hardening (หมวด F — v2.16.0):**
+  * เพิ่ม `create_login_challenge` / `verify_login_challenge` ใน [`bot_defense.py`](file:///d:/Python/IRM/backend/app/utils/bot_defense.py) และ Endpoint `GET /api/v1/auth/login-challenge` (และ `/api/auth/login-challenge`) ใน [`auth.py`](file:///d:/Python/IRM/backend/app/routers/auth.py)
+  * หน้า [`login/page.tsx`](file:///d:/Python/IRM/frontend/src/app/login/page.tsx) ใช้ `login_challenge` + `performance.now()` Fallback + Auto-Refresh เมื่อได้ `X-Challenge-Expired: 1`, เพิ่ม `autoComplete="username"` / `"current-password"`, และแก้ไขเงื่อนไขแบนเนอร์ Break-Glass ให้แสดงเมื่อ `ssoConfig?.break_glass_active`
+  * เพิ่ม `spoke_rate_limiter` บน `POST /api/auth/sso/callback` ใน [`sso.py`](file:///d:/Python/IRM/backend/app/routers/sso.py), เพิ่ม Audit Log `BG-02` (`security_break_glass` / `fallback_ad_login`) ใน [`auth.py`](file:///d:/Python/IRM/backend/app/routers/auth.py), และ Mask Encrypted/Secret Keys ใน `GET /api/settings` ([`settings.py`](file:///d:/Python/IRM/backend/app/routers/settings.py))
+* **Mandatory In-App System Blueprint & Docs-as-Code (หมวด I — v2.16.0):**
+  * จัดทำเอกสาร `docs/blueprint/01-architecture.md` ถึง `05-decisions-and-gotchas.md` (Zero Secrets + Mermaid) และ Mount `./docs/blueprint:/app/docs/blueprint:ro` ใน [`docker-compose.yml`](file:///d:/Python/IRM/docker-compose.yml) / [`docker-compose.prod.yml`](file:///d:/Python/IRM/docker-compose.prod.yml)
+  * เพิ่ม Admin/Auditor-Only API `GET /api/v1/system/blueprint` และ `/export` ใน [`system_blueprint.py`](file:///d:/Python/IRM/backend/app/routers/system_blueprint.py) พร้อม Audit Log `VIEW_SYSTEM_BLUEPRINT` / `EXPORT_SYSTEM_BLUEPRINT`
+  * เพิ่มหน้า [`admin/settings/blueprint/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/settings/blueprint/page.tsx) + [`BlueprintMarkdownViewer.tsx`](file:///d:/Python/IRM/frontend/src/components/blueprint/BlueprintMarkdownViewer.tsx) (Mermaid, Search, Export `.md`, Print/PDF), ลิงก์จาก [`admin/settings/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/settings/page.tsx), และกฎ "No Doc, No Done" ใน [`AGENTS.md`](file:///d:/Python/IRM/AGENTS.md)
 
 ### 0) 🚀 มาตรฐาน Central IAM Enterprise Specification v2.15.0 (27 พฤศจิกายน 2026)
 * **Configurable Per-App Idle Session Timeout (หมวด H — v2.14.0 / v2.15.0):**

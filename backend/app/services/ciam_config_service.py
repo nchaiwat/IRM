@@ -19,7 +19,7 @@ from app.services.ciam_sso_client import CiamSsoClient
 
 logger = logging.getLogger("ciam.config_service")
 
-CIAM_FRAMEWORK_VERSION = "2.15.0"
+CIAM_FRAMEWORK_VERSION = "2.17.0"
 
 # In-memory dynamic cache
 _CACHED_CIAM_SETTINGS: Optional[Dict[str, Any]] = None

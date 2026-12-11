@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { Lock, User, AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck, Sparkles, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { CIAM_BASE_URL_STORAGE_KEY, REAUTH_REASON_KEY } from '@/lib/idle-logout';
+import { Lock, User, AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck, Sparkles, AlertTriangle } from 'lucide-react';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -13,10 +14,11 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [ssoLoading, setSsoLoading] = useState(false);
-  // Layer 2 & 3: Bot Defense (Decoy Honeypots & Velocity Timestamp)
+  // Layer 2 & 3: Bot Defense (Decoy Honeypots & Server-Signed HMAC Challenge)
   const [corporateFax, setCorporateFax] = useState('');
   const [securityHoney, setSecurityHoney] = useState('');
-  const [renderTs, setRenderTs] = useState<number>(0);
+  const [loginChallenge, setLoginChallenge] = useState<string | null>(null);
+  const mountPerfRef = useRef<number>(0);
   const [idleTimeoutNotice, setIdleTimeoutNotice] = useState(false);
   const [ssoConfig, setSsoConfig] = useState<{
     sso_enabled: boolean;
@@ -25,12 +27,27 @@ export default function LoginPage() {
   } | null>(null);
   const { login } = useAuth();
 
+  const loadChallenge = useCallback(async () => {
+    try {
+      const res = await api.get('/api/v1/auth/login-challenge');
+      setLoginChallenge(res.data?.challenge_token || null);
+    } catch {
+      setLoginChallenge(null);
+    }
+  }, []);
+
   // Load remembered username from localStorage on mount & check SSO status
   useEffect(() => {
-    setRenderTs(Date.now());
+    mountPerfRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
+    loadChallenge();
+
     const params = new URLSearchParams(window.location.search);
-    if (params.get('reason') === 'idle_timeout') {
+    const isIdleReason =
+      params.get('reason') === 'idle_timeout' ||
+      sessionStorage.getItem(REAUTH_REASON_KEY) === 'idle_timeout';
+    if (isIdleReason) {
       setIdleTimeoutNotice(true);
+      sessionStorage.setItem(REAUTH_REASON_KEY, 'idle_timeout');
     }
     const savedUsername = localStorage.getItem('irm_remembered_username');
     const savedRememberState = localStorage.getItem('irm_remember_me');
@@ -47,15 +64,18 @@ export default function LoginPage() {
       .then((res) => {
         setSsoConfig(res.data);
         if (res.data?.sso_enabled && res.data?.ciam_base_url) {
-          localStorage.setItem('irm_ciam_portal_url', res.data.ciam_base_url + '/portal');
+          const cleanBaseUrl = String(res.data.ciam_base_url).replace(/\/+$/, '');
+          localStorage.setItem('irm_ciam_portal_url', cleanBaseUrl + '/portal');
+          localStorage.setItem(CIAM_BASE_URL_STORAGE_KEY, cleanBaseUrl);
         } else {
           localStorage.removeItem('irm_ciam_portal_url');
+          localStorage.removeItem(CIAM_BASE_URL_STORAGE_KEY);
         }
       })
       .catch((err) => {
         console.warn('Unable to load SSO config:', err);
       });
-  }, []);
+  }, [loadChallenge]);
 
   const handleCiamSso = async () => {
     if (ssoConfig?.break_glass_active) {
@@ -70,7 +90,12 @@ export default function LoginPage() {
     setSsoLoading(true);
     try {
       const redirectUri = window.location.origin + '/auth/callback';
-      const res = await api.post('/api/auth/sso/authorize-url', { redirect_uri: redirectUri });
+      const requireReauth =
+        idleTimeoutNotice || sessionStorage.getItem(REAUTH_REASON_KEY) === 'idle_timeout';
+      const res = await api.post('/api/auth/sso/authorize-url', {
+        redirect_uri: redirectUri,
+        ...(requireReauth ? { prompt: 'login', reason: 'idle_timeout' } : {}),
+      });
       if (res.data?.authorize_url) {
         // Store PKCE code_verifier and state in session storage
         sessionStorage.setItem('sso_code_verifier', res.data.code_verifier);
@@ -103,12 +128,16 @@ export default function LoginPage() {
     setSubmitting(true);
 
     try {
+      const elapsedMs = mountPerfRef.current
+        ? Math.max(0, Math.round(performance.now() - mountPerfRef.current))
+        : undefined;
       const res = await api.post('/api/auth/login', {
         username,
         password,
         corporate_fax: corporateFax || undefined,
         security_honey: securityHoney || undefined,
-        form_render_ts: renderTs || undefined,
+        login_challenge: loginChallenge || undefined,
+        client_elapsed_ms: loginChallenge ? undefined : elapsedMs,
       });
 
       // Save or clear remembered username
@@ -126,6 +155,9 @@ export default function LoginPage() {
       await login(res.data.access_token, res.data.refresh_token);
     } catch (err: any) {
       console.error('Login error:', err);
+      if (err.response?.headers?.['x-challenge-expired'] === '1') {
+        await loadChallenge();
+      }
       if (err.response) {
         const detail = err.response.data?.detail;
         if (typeof detail === 'string') {
@@ -161,8 +193,8 @@ export default function LoginPage() {
           <p className="text-sm text-slate-400 mt-1">ระบบติดตามการรับวัตถุดิบ ฝ่ายจัดซื้อ</p>
         </div>
 
-        {/* Break-Glass Active Notice - only when SSO is enabled and break-glass triggered */}
-        {ssoConfig?.sso_enabled && ssoConfig?.break_glass_active && (
+        {/* Break-Glass Active Notice */}
+        {ssoConfig?.break_glass_active && (
           <div className="mb-5 p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-start gap-2.5 text-amber-300 text-xs">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
             <div className="leading-relaxed">
@@ -260,13 +292,16 @@ export default function LoginPage() {
 
           {/* Username Input */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">ชื่อผู้ใช้งาน (Username)</label>
+            <label htmlFor="username" className="block text-xs font-semibold text-slate-300 mb-1.5">ชื่อผู้ใช้งาน (Username)</label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
                 <User className="w-4 h-4" />
               </div>
               <input
+                id="username"
+                name="username"
                 type="text"
+                autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="ชื่อผู้ใช้ AD หรือ Local (เช่น Somchai.P, admin)"
@@ -277,13 +312,16 @@ export default function LoginPage() {
 
           {/* Password Input with Show/Hide Toggle */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">รหัสผ่าน (Password)</label>
+            <label htmlFor="password" className="block text-xs font-semibold text-slate-300 mb-1.5">รหัสผ่าน (Password)</label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
                 <Lock className="w-4 h-4" />
               </div>
               <input
+                id="password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="กรอกรหัสผ่าน"
@@ -361,7 +399,7 @@ export default function LoginPage() {
         )}
 
         <div className="mt-5 text-center text-[10px] text-slate-500 font-mono">
-          {ssoConfig?.sso_enabled && ssoConfig?.break_glass_active
+          {ssoConfig?.break_glass_active
             ? "ISO 27001 Business Continuity & Break-Glass Ready"
             : "Window Asia Public Company Limited · IRM System"}
         </div>

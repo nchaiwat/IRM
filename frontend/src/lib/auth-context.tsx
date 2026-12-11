@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from './api';
 import { UserMe } from '@/types';
+import { CIAM_BASE_URL_STORAGE_KEY, REAUTH_REASON_KEY } from './idle-logout';
 
 interface AuthContextType {
   user: UserMe | null;
@@ -87,9 +88,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       .then((res) => {
         if (typeof window !== 'undefined') {
           if (res.data?.sso_enabled && res.data?.ciam_base_url) {
-            localStorage.setItem('irm_ciam_portal_url', res.data.ciam_base_url + '/portal');
+            const cleanBaseUrl = String(res.data.ciam_base_url).replace(/\/+$/, '');
+            localStorage.setItem('irm_ciam_portal_url', cleanBaseUrl + '/portal');
+            localStorage.setItem(CIAM_BASE_URL_STORAGE_KEY, cleanBaseUrl);
           } else {
             localStorage.removeItem('irm_ciam_portal_url');
+            localStorage.removeItem(CIAM_BASE_URL_STORAGE_KEY);
           }
         }
       })
@@ -100,6 +104,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     localStorage.setItem('irm_access_token', accessToken);
     localStorage.setItem('irm_refresh_token', refreshToken);
     localStorage.setItem('irm_last_activity_at', String(Date.now()));
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem(REAUTH_REASON_KEY);
+    }
     try {
       const res = await api.get<UserMe>('/api/auth/me');
       setUser(res.data);

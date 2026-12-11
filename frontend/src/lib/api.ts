@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { triggerCoordinatedIdleLogout } from './idle-logout';
 
 // In browser, use relative path '' so requests go to current origin (/api/...)
 // On server-side (SSR), use internal container URL
@@ -49,18 +50,20 @@ api.interceptors.response.use(
         const portalUrl = localStorage.getItem('irm_ciam_portal_url') || 'https://ciam.windowasia.com/portal';
         const currentPath = window.location.pathname || '/dashboard';
 
-        localStorage.removeItem('irm_access_token');
-        localStorage.removeItem('irm_refresh_token');
-        localStorage.removeItem('irm_auth_provider');
-        localStorage.removeItem('irm_last_activity_at');
-
         if (expiredReason === 'idle_timeout') {
-          window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(currentPath)}`;
-        } else if (authProvider === 'sso') {
-          // SSO session expired -> return seamlessly to Central IAM Portal
-          window.location.href = portalUrl;
+          triggerCoordinatedIdleLogout(currentPath);
         } else {
-          window.location.href = '/login';
+          localStorage.removeItem('irm_access_token');
+          localStorage.removeItem('irm_refresh_token');
+          localStorage.removeItem('irm_auth_provider');
+          localStorage.removeItem('irm_last_activity_at');
+
+          if (authProvider === 'sso') {
+            // SSO session expired -> return seamlessly to Central IAM Portal
+            window.location.href = portalUrl;
+          } else {
+            window.location.href = '/login';
+          }
         }
       }
     }

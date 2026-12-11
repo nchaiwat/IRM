@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import { SystemSetting } from '@/types';
 import {
   Settings,
@@ -34,6 +36,7 @@ import {
   Globe,
   Bot,
   Sparkles,
+  Compass,
 } from 'lucide-react';
 
 function formatDateThai(dateStr?: string | null) {
@@ -54,6 +57,14 @@ function formatDateThai(dateStr?: string | null) {
 }
 
 export default function SettingsPage() {
+  const { user } = useAuth();
+  const isBlueprintAdmin = Boolean(
+    user &&
+      (user.username?.toLowerCase() === 'admin' ||
+        ['admin', 'super_admin', 'super admin', 'auditor'].includes(
+          (user.group_name || '').toLowerCase()
+        ))
+  );
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -931,6 +942,15 @@ export default function SettingsPage() {
           <Bot className="w-4 h-4 text-purple-600" />
           <span>9. In-App AI Copilot</span>
         </a>
+        {isBlueprintAdmin && (
+          <Link
+            href="/admin/settings/blueprint"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-300 transition shadow-sm whitespace-nowrap"
+          >
+            <Compass className="w-4 h-4 text-sky-600" />
+            <span>10. System Blueprint (Admin)</span>
+          </Link>
+        )}
       </div>
 
       {/* Alert Message */}

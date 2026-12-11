@@ -66,6 +66,8 @@ class CiamSsoClient:
         code_challenge: Optional[str] = None,
         code_challenge_method: str = "S256",
         scope: str = "openid profile email",
+        prompt: Optional[str] = None,
+        reason: Optional[str] = None,
     ) -> str:
         """
         Build the Central IAM SSO Login URL to redirect employee browsers to.
@@ -81,6 +83,10 @@ class CiamSsoClient:
         if code_challenge:
             params["code_challenge"] = code_challenge
             params["code_challenge_method"] = code_challenge_method
+        if prompt and prompt.strip():
+            params["prompt"] = prompt.strip()
+        if reason and reason.strip():
+            params["reason"] = reason.strip()
 
         qs = urllib.parse.urlencode(params)
         return f"{self.ciam_base_url}/api/v1/oauth/authorize?{qs}"
@@ -204,14 +210,15 @@ class CiamSsoClient:
         if not rsa_key:
             raise ValueError(f"Matching key with kid='{kid}' not found in Central IAM JWKS")
 
-        # Construct public key and verify signature
+        # Construct public key and verify signature + standard OIDC claims (iss, aud, exp)
         public_key = jwk.construct(rsa_key)
         claims = jwt.decode(
             id_token,
             public_key.to_pem().decode("utf-8"),
             algorithms=["RS256"],
             audience=target_aud,
-            options={"verify_aud": bool(target_aud), "verify_exp": True},
+            issuer=self.ciam_base_url,
+            options={"verify_aud": bool(target_aud), "verify_exp": True, "verify_iss": True},
         )
         return claims
 

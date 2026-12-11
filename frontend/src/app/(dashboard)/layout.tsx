@@ -10,6 +10,7 @@ import { SpokeCopilotWidget } from '@/components/common/SpokeCopilotWidget';
 import { ForcedPasswordChangeModal } from '@/components/common/ForcedPasswordChangeModal';
 import { IdleTimeoutWarningModal } from '@/components/common/IdleTimeoutWarningModal';
 import { useIdleTimeout } from '@/hooks/useIdleTimeout';
+import { triggerCoordinatedIdleLogout } from '@/lib/idle-logout';
 import { MenuNode } from '@/types';
 import { ShieldAlert } from 'lucide-react';
 
@@ -23,6 +24,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [idleTimeoutMinutes, setIdleTimeoutMinutes] = useState<number>(30);
   const [idleWarningSeconds, setIdleWarningSeconds] = useState<number>(60);
+  const [ciamBaseUrl, setCiamBaseUrl] = useState<string>('');
 
   useEffect(() => {
     api.get('/api/auth/sso/config')
@@ -33,6 +35,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         if (typeof res.data?.idle_warning_seconds === 'number') {
           setIdleWarningSeconds(res.data.idle_warning_seconds);
         }
+        if (res.data?.sso_enabled && !res.data?.break_glass_active && res.data?.ciam_base_url) {
+          setCiamBaseUrl(String(res.data.ciam_base_url).replace(/\/+$/, ''));
+        } else {
+          setCiamBaseUrl('');
+        }
       })
       .catch(() => {});
   }, []);
@@ -42,22 +49,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   const handleIdleTimeout = useCallback(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('irm_access_token') : null;
-    if (token && typeof window !== 'undefined') {
-      fetch('/api/auth/logout?reason=idle_timeout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        keepalive: true,
-      }).catch(() => {});
-    }
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('irm_access_token');
-      localStorage.removeItem('irm_refresh_token');
-      localStorage.removeItem('irm_auth_provider');
-      localStorage.removeItem('irm_last_activity_at');
-      window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(pathname || '/dashboard')}`;
-    }
-  }, [pathname]);
+    triggerCoordinatedIdleLogout(pathname || '/dashboard', ciamBaseUrl);
+  }, [pathname, ciamBaseUrl]);
 
   const { isWarning: isIdleWarning, secondsRemaining: idleSecondsRemaining, resetActivity: resetIdleActivity } = useIdleTimeout({
     enabled: Boolean(user && !loading),

@@ -16,6 +16,7 @@ from app.utils.request_context import current_request_ip, extract_first_ip
 from app.routers import (
     auth_matrix_router,
     auth_router,
+    auth_v1_router,
     calendar_router,
     groups_router,
     history_router,
@@ -35,6 +36,7 @@ from app.routers import (
     sso_router,
     telegram_router,
     ai_copilot_router,
+    system_blueprint_router,
 )
 
 settings = get_settings()
@@ -87,7 +89,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Session-Expired", "X-CIAM-Framework-Version", "Retry-After"],
+    expose_headers=["X-Session-Expired", "X-CIAM-Framework-Version", "X-Challenge-Expired", "Retry-After"],
 )
 
 
@@ -114,6 +116,7 @@ async def add_anti_cache_headers(request, call_next):
 
 # Include Routers
 app.include_router(auth_router)
+app.include_router(auth_v1_router)
 app.include_router(users_router)
 app.include_router(groups_router)
 app.include_router(menus_router)
@@ -134,6 +137,7 @@ app.include_router(receiving_checklist_router)
 app.include_router(central_management_router)
 app.include_router(sso_router)
 app.include_router(telegram_router)
+app.include_router(system_blueprint_router)
 
 
 @app.get("/", tags=["Health"])

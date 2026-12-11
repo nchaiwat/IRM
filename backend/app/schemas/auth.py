@@ -12,7 +12,9 @@ class LoginRequest(BaseModel):
     # Layer 2 Decoy Honeypot Trap (Bot Defense)
     corporate_fax: str | None = None
     security_honey: str | None = None
-    # Layer 3 Submission Velocity Guard (Epoch Milliseconds)
+    # Layer 3 Submission Velocity Guard (Server-Signed Challenge & Monotonic Fallback)
+    login_challenge: str | None = None
+    client_elapsed_ms: int | None = None
     form_render_ts: int | None = None
 
 

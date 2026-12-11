@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { REAUTH_REASON_KEY } from '@/lib/idle-logout';
 import { ShieldCheck, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export default function AuthStartPage() {
@@ -17,7 +18,19 @@ export default function AuthStartPage() {
     const initiateSsoBounce = async () => {
       try {
         const redirectUri = window.location.origin + '/auth/callback';
-        const res = await api.post('/api/auth/sso/authorize-url', { redirect_uri: redirectUri });
+        const params = new URLSearchParams(window.location.search);
+        const queryReason = params.get('reason');
+        const queryPrompt = params.get('prompt');
+        const storedReason = sessionStorage.getItem(REAUTH_REASON_KEY);
+        const requireReauth =
+          queryReason === 'idle_timeout' ||
+          queryPrompt === 'login' ||
+          storedReason === 'idle_timeout';
+
+        const res = await api.post('/api/auth/sso/authorize-url', {
+          redirect_uri: redirectUri,
+          ...(requireReauth ? { prompt: 'login', reason: 'idle_timeout' } : {}),
+        });
 
         if (res.data?.authorize_url) {
           // Store PKCE code_verifier and state in sessionStorage (RFC 7636 / RFC 9700)

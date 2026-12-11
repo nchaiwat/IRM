@@ -50,11 +50,17 @@ async def get_all_settings(
     settings = result.scalars().all()
     resp_list = []
     for s in settings:
+        val = s.value
+        if s.data_type == "encrypted" or s.key in ("ciam_client_secret", "ai_api_key"):
+            if s.key == "ai_api_key":
+                val = mask_ai_api_key(val) or ""
+            else:
+                val = mask_secret(val)
         resp_list.append(
             SystemSettingResponse(
                 id=s.id,
                 key=s.key,
-                value=s.value,
+                value=val,
                 description=s.description,
                 category=s.category,
                 data_type=s.data_type,
@@ -74,6 +80,8 @@ async def bulk_update_settings(
     updated_count = 0
     for item in data.settings:
         if item.key == "ai_api_key" and item.value and ("..." in item.value or "****" in item.value):
+            continue
+        if item.key == "ciam_client_secret" and item.value and "****" in item.value:
             continue
         stmt = select(SystemSetting).where(SystemSetting.key == item.key)
         result = await db.execute(stmt)

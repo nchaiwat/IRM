@@ -1,5 +1,5 @@
 from app.routers.sso import router as sso_router
-from app.routers.auth import router as auth_router
+from app.routers.auth import router as auth_router, auth_v1_router
 from app.routers.users import router as users_router
 from app.routers.groups import router as groups_router
 from app.routers.menus import router as menus_router
@@ -19,9 +19,11 @@ from app.routers.receiving_checklist import router as receiving_checklist_router
 from app.routers.central_management import router as central_management_router
 from app.routers.telegram import router as telegram_router
 from app.routers.ai_copilot import router as ai_copilot_router
+from app.routers.system_blueprint import router as system_blueprint_router
 
 __all__ = [
     "auth_router",
+    "auth_v1_router",
     "users_router",
     "groups_router",
     "menus_router",
@@ -42,4 +44,5 @@ __all__ = [
     "sso_router",
     "telegram_router",
     "ai_copilot_router",
+    "system_blueprint_router",
 ]

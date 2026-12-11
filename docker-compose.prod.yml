@@ -56,6 +56,8 @@ services:
       APP_BASE_URL: ${APP_BASE_URL:-https://irm.windowasia.com}
       BACKEND_URL: ${BACKEND_URL:-https://irm.windowasia.com/api}
       FRONTEND_URL: ${FRONTEND_URL:-https://irm.windowasia.com}
+    volumes:
+      - ./docs/blueprint:/app/docs/blueprint:ro
     networks:
       - irm-network
     depends_on:

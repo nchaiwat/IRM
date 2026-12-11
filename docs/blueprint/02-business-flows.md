@@ -1,0 +1,78 @@
+# 02 — Business Flows & Security Sequences (IRM)
+
+## 1. End-to-End Raw Material & Portal Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SAP as SAP B1 (Report 8)
+    participant Cron as APScheduler / Manual Sync
+    participant IRM as IRM Backend & DB
+    participant Sup as Supplier Portal
+    participant PU as Purchasing (Operation)
+    participant QMS as QMS System
+
+    Cron->>SAP: 06:45 AM Read-Only Open PO Query (LineStatus = 'O')
+    SAP-->>IRM: Sync POHeaders, POItems, ItemMasters (append-only), SupplierMasters
+    Cron->>Sup: Mon & Thu 08:00 AM Email + Cryptographic Portal Token (Reuse in active window)
+    Sup->>IRM: GET /api/supplier-portal/token/{token}
+    Sup->>IRM: POST /api/supplier-portal/token/{token}/submit (Lock item to supplier_responded)
+    PU->>IRM: POST /api/operation/{item_id}/accept-supplier & /confirm (or split SubItems)
+    QMS->>IRM: GET /api/external/qms/inbound-deliveries (X-API-Key Pull Model)
+    IRM-->>QMS: Confirmed delivery schedule + Audit Log + Telegram Alert
+```
+
+## 2. Central IAM OIDC SSO, RFC 9700 & Coordinated Idle Timeout (v2.17.0)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Browser as User Browser
+    participant FE as IRM Frontend
+    participant BE as IRM Backend
+    participant Redis as Redis Activity Store
+    participant CIAM as Central IAM (OIDC IdP)
+
+    alt Portal Launch (RFC 9700)
+        CIAM->>FE: Navigate /auth/start
+        FE->>BE: POST /api/auth/sso/authorize-url (PKCE S256 + state)
+    else Login Page SSO Button
+        Browser->>FE: Click Window Asia SSO
+        Note over FE: If ?reason=idle_timeout -> attach prompt=login & reason=idle_timeout
+        FE->>BE: POST /api/auth/sso/authorize-url
+    end
+
+    BE-->>FE: authorize_url + code_verifier + state
+    FE->>CIAM: Redirect /api/v1/oauth/authorize
+    CIAM-->>FE: Redirect /auth/callback?code=...&state=...
+    FE->>BE: POST /api/auth/sso/callback (rate-limited)
+    BE->>CIAM: POST /api/v1/oauth/token & GET /.well-known/jwks.json
+    BE->>BE: Verify RS256, iss, aud, exp + Check User.is_active + Auto-provision Least Privilege
+    BE->>Redis: touch_session_activity(username, clear_revocation=True)
+    BE-->>FE: Spoke JWT access_token & refresh_token
+
+    Note over FE,BE: Idle Timeout Enforcement (Dual-Timer: TTL + Inactivity)
+    FE->>BE: POST /api/auth/logout?reason=idle_timeout
+    BE->>Redis: revoke_user_sessions(username) + Log TO-01
+    FE->>CIAM: GET /api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=...
+    CIAM-->>FE: Redirect /login?reason=idle_timeout
+```
+
+## 3. Direct Login with 3-Layer In-App Bot Defense (v2.16.0)
+
+1. Frontend `/login` calls `GET /api/v1/auth/login-challenge` (receiving HMAC-signed `ts_ms.nonce.sig`) and captures `performance.now()`.
+2. Layer 1 (`spoke_rate_limiter`): max 10 requests / 60s per client IP (excluding corporate whitelist); returns `HTTP 429` + `Retry-After`.
+3. Layer 2 (Honeypot): hidden `corporate_fax` / `security_honey` inputs trigger silent `HTTP 401` + `bot_honeypot_detected` log.
+4. Layer 3 (Clock-Skew-Proof Timing Guard): `verify_login_challenge` checks server-clock `delta_ms >= 350` and `<= 24h` (emitting `X-Challenge-Expired: 1` when expired), with `client_elapsed_ms >= 350` fallback.
+5. Local accounts enforce 90-day rotation (`password_changed_at`, `must_change_password`) via `ForcedPasswordChangeModal`; AD logins during Break-Glass log `BG-02` (`security_break_glass` / `fallback_ad_login`).
+
+## 4. Scheduled Automation Jobs (`Asia/Bangkok`)
+
+| Schedule | Job Function | Safeguard / Behavior |
+| :--- | :--- | :--- |
+| Daily `00:30` | `job_daily_purge_old_logs` | Purges `transaction_logs` older than `log_retention_days` (default 15) |
+| Daily `06:45` | `job_sync_sap_daily` | One-way SAP B1 Open PO sync (`Report 8`) |
+| Mon & Thu `08:00` | `job_send_portal_emails_round1/2` | Guarded by `mail_schedule_enabled`; reuses active window token |
+| Minute-Checker | `job_daily_morning_telegram_summary` | Normalized `HH:MM` check + daily debounce |
+| Minute-Checker | `job_daily_pu_remind_email` | Sends 2-sheet Excel to active `PU User` emails |
+| Minute-Checker | `job_daily_inbound_telegram_dm` | Per-user Telegram DM filtered by `allowed_item_groups` |

@@ -26,6 +26,7 @@ from app.services.ciam_config_service import (
 )
 from app.services.log_service import record_transaction_log
 from app.services.session_activity_service import touch_session_activity
+from app.utils.bot_defense import extract_client_ip, spoke_rate_limiter
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 
 logger = logging.getLogger("spoke.sso")
@@ -53,6 +54,8 @@ class SsoConfigResponse(BaseModel):
 class SsoAuthorizeUrlRequest(BaseModel):
     redirect_uri: str
     state: Optional[str] = None
+    prompt: Optional[str] = None
+    reason: Optional[str] = None
 
 
 class SsoAuthorizeUrlResponse(BaseModel):
@@ -138,6 +141,8 @@ async def generate_authorize_url(
         code_challenge=code_challenge,
         code_challenge_method="S256",
         scope="openid profile email",
+        prompt=req.prompt,
+        reason=req.reason,
     )
 
     return SsoAuthorizeUrlResponse(
@@ -173,6 +178,24 @@ async def handle_sso_callback(
     and returns an application access token.
     """
     client_ip = _extract_request_ip(request, prefer_ciam_origin=False)
+    rate_limit_ip = extract_client_ip(request)
+
+    allowed, retry_after = spoke_rate_limiter.is_allowed(rate_limit_ip)
+    if not allowed:
+        await record_transaction_log(
+            category="user_auth",
+            action="ip_rate_limited",
+            status="warning",
+            message=f"คำขอเข้าสู่ระบบ SSO ถี่เกินกำหนด (Rate Limit Exceeded) กรุณารอ {retry_after} วินาที จาก IP: {rate_limit_ip}",
+            details={"ip": rate_limit_ip, "retry_after": retry_after, "endpoint": "/api/auth/sso/callback"},
+            triggered_by=f"ip:{rate_limit_ip}",
+            ip_address=rate_limit_ip,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"คำขอเข้าสู่ระบบถี่เกินกำหนด กรุณารอ {retry_after} วินาที แล้วลองใหม่อีกครั้ง",
+            headers={"Retry-After": str(retry_after)},
+        )
 
     cfg = await get_ciam_settings(db)
     sso_client = await get_ciam_sso_client(db)
