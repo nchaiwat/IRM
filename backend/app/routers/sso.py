@@ -26,7 +26,12 @@ from app.services.ciam_config_service import (
 )
 from app.services.log_service import record_transaction_log
 from app.services.session_activity_service import touch_session_activity
-from app.utils.bot_defense import extract_client_ip, spoke_rate_limiter
+from app.utils.bot_defense import (
+    auth_aux_rate_limiter,
+    enforce_rate_limit,
+    extract_client_ip,
+    spoke_rate_limiter,
+)
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 
 logger = logging.getLogger("spoke.sso")
@@ -118,12 +123,14 @@ async def get_sso_config(
 @router.post("/authorize-url", response_model=SsoAuthorizeUrlResponse)
 async def generate_authorize_url(
     req: SsoAuthorizeUrlRequest,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """
     Generates cryptographically random PKCE code_verifier and code_challenge (S256),
     and constructs the Central IAM authorization redirect URL.
     """
+    enforce_rate_limit(auth_aux_rate_limiter, extract_client_ip(request))
     cfg = await get_ciam_settings(db)
     if not cfg["ciam_sso_enabled"] or cfg["ciam_break_glass_active"]:
         raise HTTPException(

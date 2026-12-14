@@ -13,7 +13,7 @@ import secrets
 import threading
 import time
 from typing import Dict, List, Optional, Tuple
-from fastapi import Request
+from fastapi import HTTPException, Request, status
 
 DEFAULT_RATE_LIMIT = 10  # Max requests per window
 DEFAULT_WINDOW_SECONDS = 60  # Sliding window in seconds
@@ -22,21 +22,30 @@ DEFAULT_WINDOW_SECONDS = 60  # Sliding window in seconds
 class SlidingWindowRateLimiter:
     """In-Memory Sliding-Window Rate Limiter per Client IP."""
 
-    def __init__(self, limit: int = DEFAULT_RATE_LIMIT, window: int = DEFAULT_WINDOW_SECONDS):
+    def __init__(
+        self,
+        limit: int = DEFAULT_RATE_LIMIT,
+        window: int = DEFAULT_WINDOW_SECONDS,
+        use_default_whitelist: bool = True,
+    ):
         self.limit = limit
         self.window = window
         self.records: Dict[str, List[float]] = {}
         self.lock = threading.Lock()
         # Predefined Corporate Whitelist (ISO 27001 / CIAM Spec Section 1.3 & F.2)
-        self.whitelist = {
-            "127.0.0.1",
-            "::1",
-            "localhost",
-            "172.18.0.1",       # Docker bridge gateway host
-            "157.173.219.153",   # Central IAM Production VPS
-            "49.231.185.245",   # Window Asia HQ Gateway WAN (Egress IP)
-            "58.8.190.63",      # Branch Office
-        }
+        self.whitelist = (
+            {
+                "127.0.0.1",
+                "::1",
+                "localhost",
+                "172.18.0.1",       # Docker bridge gateway host
+                "157.173.219.153",  # Central IAM Production VPS
+                "49.231.185.245",   # Window Asia HQ Gateway WAN (Egress IP)
+                "58.8.190.63",      # Branch Office
+            }
+            if use_default_whitelist
+            else set()
+        )
 
     def add_whitelist(self, ip: str) -> None:
         if ip and ip.strip():
@@ -67,8 +76,29 @@ class SlidingWindowRateLimiter:
             return True, 0
 
 
-# Global Singleton Rate Limiter
-spoke_rate_limiter = SlidingWindowRateLimiter(limit=10, window=60)
+# Global Singleton Rate Limiter (Login / SSO Callback)
+spoke_rate_limiter = SlidingWindowRateLimiter(limit=10, window=60, use_default_whitelist=True)
+
+# Scoped Rate Limiters (OWASP API4 / API6:2023)
+auth_aux_rate_limiter = SlidingWindowRateLimiter(limit=20, window=60, use_default_whitelist=True)
+ai_chat_rate_limiter = SlidingWindowRateLimiter(limit=30, window=60, use_default_whitelist=False)
+notification_rate_limiter = SlidingWindowRateLimiter(limit=15, window=60, use_default_whitelist=False)
+portal_rate_limiter = SlidingWindowRateLimiter(limit=60, window=60, use_default_whitelist=False)
+
+
+def enforce_rate_limit(
+    limiter: SlidingWindowRateLimiter,
+    key: str,
+    message_prefix: str = "คำขอถี่เกินกำหนด",
+) -> None:
+    """Enforce rate limit on a key and raise HTTP 429 with Retry-After when exceeded."""
+    allowed, retry_after = limiter.is_allowed(key)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"{message_prefix} กรุณารอ {retry_after} วินาที แล้วลองใหม่อีกครั้ง",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 def extract_client_ip(request: Request) -> str:

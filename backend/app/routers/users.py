@@ -1,8 +1,9 @@
 from datetime import datetime, timezone, timedelta
 import secrets
-from typing import Annotated
+from typing import Annotated, Optional
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,7 @@ from app.models.system_setting import SystemSetting
 from app.models.telegram_bind_token import TelegramBindToken
 from app.models.user import User
 from app.schemas.user import PasswordReset, UserCreate, UserResponse, UserUpdate
+from app.utils.bot_defense import enforce_rate_limit, notification_rate_limiter
 from app.utils.security import hash_password
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
@@ -21,9 +23,13 @@ router = APIRouter(prefix="/api/users", tags=["Users"])
 async def list_users(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(require_permission("/admin/users", "view"))],
+    limit: Optional[int] = Query(None, ge=1, le=5000, description="Optional max records cap"),
+    offset: int = Query(0, ge=0, description="Optional pagination offset"),
 ):
     """List all users."""
-    stmt = select(User).order_by(User.id.asc())
+    stmt = select(User).order_by(User.id.asc()).offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
     result = await db.execute(stmt)
     users = result.scalars().all()
     return users
@@ -108,13 +114,16 @@ async def create_my_telegram_bind_token(
     return await _generate_bind_token(db, current_user.id)
 
 
-@router.get("/telegram-bind-status")
-async def get_telegram_bind_status(
+class TelegramBindStatusRequest(BaseModel):
+    token: str
+
+
+async def _resolve_telegram_bind_status(
     token: str,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
-):
-    """Poll status of a Telegram Deep Link bind token."""
+    db: AsyncSession,
+    current_user: User,
+) -> dict:
+    """Resolve status of a Telegram Deep Link bind token with ownership enforcement."""
     now = datetime.now(timezone.utc)
     stmt = select(TelegramBindToken).where(TelegramBindToken.token == token)
     res = await db.execute(stmt)
@@ -145,6 +154,33 @@ async def get_telegram_bind_status(
             "telegram_chat_id": None,
             "user_id": bind_record.user_id,
         }
+
+
+@router.post("/telegram-bind-status")
+async def post_telegram_bind_status(
+    payload: TelegramBindStatusRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """Poll status of a Telegram Deep Link bind token via POST body (OWASP API2:2023)."""
+    if not payload.token or not payload.token.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bind token is required")
+    return await _resolve_telegram_bind_status(payload.token.strip(), db, current_user)
+
+
+@router.get("/telegram-bind-status")
+async def get_telegram_bind_status(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    x_bind_token: Optional[str] = Header(None, alias="X-Bind-Token"),
+):
+    """Poll status of a Telegram Deep Link bind token via X-Bind-Token header (no URL query token)."""
+    if not x_bind_token or not x_bind_token.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing X-Bind-Token header (use POST /api/users/telegram-bind-status)",
+        )
+    return await _resolve_telegram_bind_status(x_bind_token.strip(), db, current_user)
 
 
 async def _send_user_telegram_test(db: AsyncSession, target_user: User) -> dict:
@@ -183,6 +219,7 @@ async def test_my_telegram(
     current_user: Annotated[User, Depends(get_current_user)],
 ):
     """Send a test Direct Message (DM) to verify the currently logged-in user's Telegram connection."""
+    enforce_rate_limit(notification_rate_limiter, f"tg_test:{current_user.username}")
     return await _send_user_telegram_test(db, current_user)
 
 
@@ -362,6 +399,7 @@ async def test_telegram_user(
     current_user: Annotated[User, Depends(require_permission("/admin/users", "edit"))],
 ):
     """Send a test Direct Message (DM) to the target user via Telegram Bot API."""
+    enforce_rate_limit(notification_rate_limiter, f"tg_test:{current_user.username}")
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")

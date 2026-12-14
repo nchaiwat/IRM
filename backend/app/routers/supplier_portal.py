@@ -5,7 +5,7 @@ Supplier Portal Router — Cryptographic Token Validation, One-time Submission L
 from datetime import date, datetime, timezone, timedelta
 from typing import Annotated
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,7 @@ from app.models.master import SupplierMaster
 from app.models.po import POHeader, POItem, POItemAuditLog
 from app.models.supplier_token import SupplierPortalToken
 from app.models.system_setting import SystemSetting
+from app.utils.bot_defense import enforce_rate_limit, extract_client_ip, portal_rate_limiter
 
 router = APIRouter(prefix="/api/supplier-portal", tags=["Supplier Portal"])
 
@@ -41,15 +42,17 @@ class SupplierSubmitRequest(BaseModel):
 @router.get("/token/{token}")
 async def get_supplier_po_items(
     token: str,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """
     Validate Cryptographic Token and fetch open PO items.
     Enforces Expiration Window (Wed 24:00 / Sun 24:00) and Submission Lock state.
     """
+    enforce_rate_limit(portal_rate_limiter, extract_client_ip(request))
     now_dt = datetime.now(timezone.utc)
 
-    # 1. Lookup Cryptographic Token with space/format tolerance
+    # 1. Lookup Cryptographic Token with space/format tolerance (No raw supplier_code fallback: OWASP API1:2023)
     clean_token = token.strip().replace(" ", "_")
     stmt_token = select(SupplierPortalToken).where(
         (SupplierPortalToken.token == token) | (SupplierPortalToken.token == clean_token)
@@ -57,52 +60,37 @@ async def get_supplier_po_items(
     token_obj = (await db.execute(stmt_token)).scalar_one_or_none()
 
     if not token_obj:
-        # Fallback query by supplier_code for backwards compatibility or dev test
-        stmt_fallback = (
-            select(POItem, POHeader)
-            .join(POHeader, POItem.po_header_id == POHeader.id)
-            .options(selectinload(POItem.sub_items))
-            .where(POHeader.status == "O")
-            .where(POHeader.supplier_code == token)
-            .order_by(POHeader.po_number.desc(), POItem.id.asc())
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ลิงก์ไม่ถูกต้อง หรือถูกยกเลิกแล้ว")
+
+    supplier_code = token_obj.supplier_code
+    is_submitted = token_obj.is_submitted
+    is_single_po = token_obj.po_number is not None
+    bkk_tz = timezone(timedelta(hours=7))
+    exp_bkk = token_obj.expires_at.astimezone(bkk_tz) if token_obj.expires_at.tzinfo else token_obj.expires_at
+    expires_at_formatted = exp_bkk.strftime("%d/%m/%Y เวลา %H:%M น.")
+
+    # Check Expiration Window (PRD round expiration)
+    if token_obj.expires_at < now_dt:
+        expiry_msg = f"ลิงก์ด่วนเฉพาะ PO นี้หมดอายุแล้ว (หมดอายุเมื่อ {expires_at_formatted})" if is_single_po else f"ลิงก์นี้หมดอายุการกรอกข้อมูลแล้ว (หมดอายุเมื่อ {expires_at_formatted})"
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=expiry_msg,
         )
-        rows_fallback = (await db.execute(stmt_fallback)).all()
-        if not rows_fallback:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ลิงก์ไม่ถูกต้อง หรือถูกยกเลิกแล้ว")
 
-        supplier_code = token
-        supplier_name = rows_fallback[0][1].supplier_name
-        is_submitted = False
-        expires_at_formatted = "ยังไม่ระบุวันหมดอายุ"
-    else:
-        supplier_code = token_obj.supplier_code
-        is_submitted = token_obj.is_submitted
-        bkk_tz = timezone(timedelta(hours=7))
-        exp_bkk = token_obj.expires_at.astimezone(bkk_tz) if token_obj.expires_at.tzinfo else token_obj.expires_at
-        expires_at_formatted = exp_bkk.strftime("%d/%m/%Y เวลา %H:%M น.")
+    stmt_pos = (
+        select(POItem, POHeader)
+        .join(POHeader, POItem.po_header_id == POHeader.id)
+        .options(selectinload(POItem.sub_items))
+        .where(POHeader.status == "O")
+        .where(POHeader.supplier_code == supplier_code)
+    )
+    # If token is bound to a single PO, strictly enforce that PO only
+    if token_obj.po_number:
+        stmt_pos = stmt_pos.where(POHeader.po_number == token_obj.po_number)
 
-        # Check Expiration Window (PRD round expiration)
-        if token_obj.expires_at < now_dt:
-            expiry_msg = f"ลิงก์ด่วนเฉพาะ PO นี้หมดอายุแล้ว (หมดอายุเมื่อ {expires_at_formatted})" if is_single_po else f"ลิงก์นี้หมดอายุการกรอกข้อมูลแล้ว (หมดอายุเมื่อ {expires_at_formatted})"
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=expiry_msg,
-            )
-
-        stmt_pos = (
-            select(POItem, POHeader)
-            .join(POHeader, POItem.po_header_id == POHeader.id)
-            .options(selectinload(POItem.sub_items))
-            .where(POHeader.status == "O")
-            .where(POHeader.supplier_code == supplier_code)
-        )
-        # If token is bound to a single PO, strictly enforce that PO only
-        if token_obj.po_number:
-            stmt_pos = stmt_pos.where(POHeader.po_number == token_obj.po_number)
-
-        stmt_pos = stmt_pos.order_by(POHeader.po_number.desc(), POItem.id.asc())
-        rows_fallback = (await db.execute(stmt_pos)).all()
-        supplier_name = rows_fallback[0][1].supplier_name if rows_fallback else supplier_code
+    stmt_pos = stmt_pos.order_by(POHeader.po_number.desc(), POItem.id.asc())
+    rows_fallback = (await db.execute(stmt_pos)).all()
+    supplier_name = rows_fallback[0][1].supplier_name if rows_fallback else supplier_code
 
     # Check allow_over_delivery for this supplier
     stmt_sup = select(SupplierMaster).where(SupplierMaster.supplier_code == supplier_code)
@@ -162,12 +150,14 @@ async def get_supplier_po_items(
 async def submit_supplier_response(
     token: str,
     data: SupplierSubmitRequest,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """
     Supplier Submits Estimate Date & Qty.
-    Enforces One-Time Lock and Strict Quantity Validation.
+    Enforces One-Time Lock, Token Ownership (BOLA), and Strict Quantity Validation.
     """
+    enforce_rate_limit(portal_rate_limiter, extract_client_ip(request))
     now_dt = datetime.now(timezone.utc)
 
     # 1. Validate Cryptographic Token with format tolerance
@@ -177,42 +167,59 @@ async def submit_supplier_response(
     )
     token_obj = (await db.execute(stmt_token)).scalar_one_or_none()
 
-    if token_obj:
-        if token_obj.expires_at < now_dt:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="ลิงก์นี้หมดอายุการกรอกข้อมูลแล้ว ไม่สามารถบันทึกได้",
-            )
-        if token_obj.is_submitted:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="ลิงก์นี้ถูกบันทึกข้อมูลไปแล้ว ไม่สามารถแก้ไขซ้ำได้อีก",
-            )
+    if not token_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ลิงก์ไม่ถูกต้อง หรือถูกยกเลิกแล้ว")
+
+    if token_obj.expires_at < now_dt:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ลิงก์นี้หมดอายุการกรอกข้อมูลแล้ว ไม่สามารถบันทึกได้",
+        )
+    if token_obj.is_submitted:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ลิงก์นี้ถูกบันทึกข้อมูลไปแล้ว ไม่สามารถแก้ไขซ้ำได้อีก",
+        )
 
     if not data.items:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No items submitted")
 
-    # Strict Quantity Validation Step (Bypassed if supplier is allowed to over-deliver)
-    supplier_code = token_obj.supplier_code if token_obj else token
+    # Strict Ownership & Quantity Validation Step (OWASP API1:2023)
+    supplier_code = token_obj.supplier_code
     stmt_sup = select(SupplierMaster).where(SupplierMaster.supplier_code == supplier_code)
     sup_master = (await db.execute(stmt_sup)).scalar_one_or_none()
     allow_over = bool(sup_master.allow_over_delivery) if sup_master else False
 
-    if not allow_over:
-        for item_data in data.items:
-            stmt_chk = select(POItem).where(POItem.id == item_data.item_id)
-            po_item_obj = (await db.execute(stmt_chk)).scalar_one_or_none()
-            if po_item_obj:
-                if item_data.sub_items:
-                    total_qty = sum(sub.quantity for sub in item_data.sub_items if sub.quantity > 0)
-                else:
-                    total_qty = item_data.estimate_qty or 0
+    for item_data in data.items:
+        stmt_chk = (
+            select(POItem, POHeader)
+            .join(POHeader, POItem.po_header_id == POHeader.id)
+            .where(
+                POItem.id == item_data.item_id,
+                POHeader.supplier_code == token_obj.supplier_code,
+                POHeader.status == "O",
+            )
+        )
+        if token_obj.po_number:
+            stmt_chk = stmt_chk.where(POHeader.po_number == token_obj.po_number)
+        chk_row = (await db.execute(stmt_chk)).first()
+        if not chk_row:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="ไม่มีสิทธิ์แก้ไขรายการนี้ด้วยลิงก์ปัจจุบัน",
+            )
+        po_item_obj = chk_row[0]
+        if not allow_over:
+            if item_data.sub_items:
+                total_qty = sum(sub.quantity for sub in item_data.sub_items if sub.quantity > 0)
+            else:
+                total_qty = item_data.estimate_qty or 0
 
-                if total_qty > po_item_obj.remaining_qty:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"จำนวนส่งรวม ({total_qty:,.0f} {po_item_obj.unit}) ของสินค้า {po_item_obj.item_code} เกินกว่าจำนวนที่ยังค้างรับ ({po_item_obj.remaining_qty:,.0f} {po_item_obj.unit})",
-                    )
+            if total_qty > po_item_obj.remaining_qty:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"จำนวนส่งรวม ({total_qty:,.0f} {po_item_obj.unit}) ของสินค้า {po_item_obj.item_code} เกินกว่าจำนวนที่ยังค้างรับ ({po_item_obj.remaining_qty:,.0f} {po_item_obj.unit})",
+                )
 
     updated_count = 0
     supplier_name = ""
@@ -224,12 +231,21 @@ async def submit_supplier_response(
             select(POItem, POHeader)
             .options(selectinload(POItem.sub_items), selectinload(POItem.audit_logs))
             .join(POHeader, POItem.po_header_id == POHeader.id)
-            .where(POItem.id == item_data.item_id)
+            .where(
+                POItem.id == item_data.item_id,
+                POHeader.supplier_code == token_obj.supplier_code,
+                POHeader.status == "O",
+            )
         )
+        if token_obj.po_number:
+            stmt = stmt.where(POHeader.po_number == token_obj.po_number)
         res = await db.execute(stmt)
         row = res.first()
         if not row:
-            continue
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="ไม่มีสิทธิ์แก้ไขรายการนี้ด้วยลิงก์ปัจจุบัน",
+            )
 
         item, header = row
         supplier_name = header.supplier_name

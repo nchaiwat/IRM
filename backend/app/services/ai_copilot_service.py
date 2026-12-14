@@ -28,6 +28,7 @@ from app.models.transaction_log import TransactionLog
 from app.models.user import User
 from app.models.auth_matrix import AuthMatrix
 from app.models.menu import Menu
+from app.utils.url_guard import validate_outbound_url
 
 BKK_TZ = ZoneInfo("Asia/Bangkok")
 
@@ -936,7 +937,7 @@ async def call_external_llm_provider(
             clean_messages.append({"role": role, "content": content})
 
     try:
-        async with httpx.AsyncClient(timeout=25.0) as client:
+        async with httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client:
             if provider == "google":
                 if not api_key:
                     return False, "Missing Google Gemini API Key"
@@ -965,7 +966,11 @@ async def call_external_llm_provider(
                 else:
                     if not base_url:
                         return False, "กรุณาระบุ Base URL สำหรับ Ollama / Custom Endpoint"
-                    url = base_url.rstrip("/")
+                    try:
+                        validated_base = validate_outbound_url(base_url, allow_private_intranet=True)
+                    except ValueError as url_err:
+                        return False, str(url_err)
+                    url = validated_base.rstrip("/")
                     if not url.endswith("/chat/completions") and not url.endswith("/api/chat"):
                         url = f"{url}/v1/chat/completions"
 
@@ -1049,7 +1054,7 @@ async def test_ai_provider_connection(
         }
 
     try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
             if provider == "google":
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
                 payload = {
@@ -1087,7 +1092,17 @@ async def test_ai_provider_connection(
                             "model": model,
                             "message": "กรุณาระบุ Endpoint Base URL สำหรับ Ollama หรือ Custom LLM",
                         }
-                    url = base_url.rstrip("/")
+                    try:
+                        validated_base = validate_outbound_url(base_url, allow_private_intranet=True)
+                    except ValueError as url_err:
+                        return {
+                            "status": "failed",
+                            "latency_ms": 0,
+                            "provider": provider,
+                            "model": model,
+                            "message": str(url_err),
+                        }
+                    url = validated_base.rstrip("/")
                     if not url.endswith("/chat/completions") and not url.endswith("/api/chat"):
                         url = f"{url}/v1/chat/completions"
 

@@ -2,13 +2,13 @@
 
 > **Application:** IRM (Incoming Raw Material Management System)  
 > **Organization:** Window Asia Public Company Limited  
-> **Integration Mode:** Mode A (Cloud Two-Way) · **CIAM Framework:** `v2.17.0`
+> **Integration Mode:** Mode A (Cloud Two-Way) · **CIAM Framework:** `v2.18.0` (OWASP API Security Top 10 - 2023)
 
 ## 1. Tech Stack & Runtime Services
 
 | Layer / Container | Technology | Internal Port | Purpose |
 | :--- | :--- | :---: | :--- |
-| Reverse Proxy (`irm-nginx`) | Nginx Alpine + Traefik (`traefik-proxy`) | `80` (TLS via Traefik `443`) | HTTPS termination (`irm.windowasia.com`), routes `/api`, `/docs`, `/openapi.json` to `irm-backend` and `/` to `irm-frontend` |
+| Reverse Proxy (`irm-nginx`) | Nginx Alpine + Traefik (`traefik-proxy`) | `80` (TLS via Traefik `443`) | HTTPS termination (`irm.windowasia.com`), enforces `client_max_body_size 10m` & security headers (`nosniff`, `DENY`, `Referrer-Policy`), blocks `/docs`/`/redoc`/`/openapi.json` (404), routes `/api` to `irm-backend` and `/` to `irm-frontend` |
 | Frontend (`irm-frontend`) | Next.js 15 (`react` 19, TypeScript, Tailwind CSS) | `3000` (container) / `3001` (dev) | Dashboard UI, Supplier Portal (`/supplier/portal/[token]`), OIDC Launch & Callback, Admin Console |
 | Backend (`irm-backend`) | Python 3.11 + FastAPI + SQLAlchemy Async + APScheduler | `8000` | REST APIs, OIDC/PKCE SSO, Central IAM SCIM-like M2M, QMS Pull API, AI Copilot, Cron Scheduler |
 | Database (`irm-db`) | PostgreSQL 16 Alpine | `5432` | Core relational persistence (`irm` database) |

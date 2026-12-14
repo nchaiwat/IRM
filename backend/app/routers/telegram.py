@@ -16,6 +16,7 @@ from app.models.telegram_bind_token import TelegramBindToken
 from app.models.user import User
 from app.services.log_service import record_transaction_log
 from app.services.telegram_service import format_telegram_header, send_telegram_message_detailed
+from app.utils.url_guard import validate_outbound_url
 
 router = APIRouter(prefix="/api/telegram", tags=["Telegram"])
 
@@ -139,11 +140,12 @@ async def get_webhook_info(
     s_map = {s.key: s.value for s in settings_rows}
 
     bot_token = s_map.get("telegram_bot_token") or "8231754616:AAHcITgZR6_Gc8XJx-6Fxj-Cyy5bZZQG2hw"
-    api_url = s_map.get("telegram_api_url") or "https://api.telegram.org"
+    api_url = (s_map.get("telegram_api_url") or "https://api.telegram.org").rstrip("/")
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            res = await client.get(f"{api_url}/bot{bot_token}/getWebhookInfo")
+        validated_api_url = validate_outbound_url(api_url, allowed_hosts={"api.telegram.org"}, require_https=True)
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            res = await client.get(f"{validated_api_url}/bot{bot_token}/getWebhookInfo")
             data = res.json()
             return data
     except Exception as e:
@@ -163,13 +165,14 @@ async def register_webhook(
     s_map = {s.key: s.value for s in settings_rows}
 
     bot_token = s_map.get("telegram_bot_token") or "8231754616:AAHcITgZR6_Gc8XJx-6Fxj-Cyy5bZZQG2hw"
-    api_url = s_map.get("telegram_api_url") or "https://api.telegram.org"
+    api_url = (s_map.get("telegram_api_url") or "https://api.telegram.org").rstrip("/")
     webhook_target = "https://irm.windowasia.com/api/telegram/webhook"
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        validated_api_url = validate_outbound_url(api_url, allowed_hosts={"api.telegram.org"}, require_https=True)
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
             res = await client.post(
-                f"{api_url}/bot{bot_token}/setWebhook",
+                f"{validated_api_url}/bot{bot_token}/setWebhook",
                 json={
                     "url": webhook_target,
                     "drop_pending_updates": False,
@@ -210,11 +213,12 @@ async def delete_webhook(
     s_map = {s.key: s.value for s in settings_rows}
 
     bot_token = s_map.get("telegram_bot_token") or "8231754616:AAHcITgZR6_Gc8XJx-6Fxj-Cyy5bZZQG2hw"
-    api_url = s_map.get("telegram_api_url") or "https://api.telegram.org"
+    api_url = (s_map.get("telegram_api_url") or "https://api.telegram.org").rstrip("/")
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            res = await client.post(f"{api_url}/bot{bot_token}/deleteWebhook")
+        validated_api_url = validate_outbound_url(api_url, allowed_hosts={"api.telegram.org"}, require_https=True)
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+            res = await client.post(f"{validated_api_url}/bot{bot_token}/deleteWebhook")
             data = res.json()
             return {"message": "ยกเลิก Telegram Webhook เรียบร้อยแล้ว", "data": data}
     except Exception as e:

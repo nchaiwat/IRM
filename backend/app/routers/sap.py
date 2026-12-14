@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import require_permission
 from app.models.system_setting import SystemSetting
 from app.models.user import User
 from app.services.sap_service import (
@@ -51,7 +51,7 @@ async def receive_inbound_sap_push(
         if auth_header.startswith("Bearer "):
             provided_key = auth_header[7:].strip()
 
-    if not provided_key or provided_key.strip() != configured_token.strip():
+    if not provided_key or not secrets.compare_digest(provided_key.strip(), configured_token.strip()):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing X-IRM-Ingest-Key authentication header.",
@@ -83,7 +83,7 @@ async def receive_inbound_sap_push(
 async def download_or_view_agent_script(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
     download: bool = False,
 ):
     """
@@ -128,7 +128,7 @@ async def download_or_view_agent_script(
 @router.post("/regenerate-ingest-token")
 async def regenerate_ingest_token(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Generate a new secure Ingest Token for the On-Premise Python Agent."""
     new_token = f"tok_irm_ingest_sec_{secrets.token_hex(16)}"
@@ -154,7 +154,7 @@ async def regenerate_ingest_token(
 @router.post("/sync-now")
 async def trigger_manual_sap_sync(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Manually trigger SAP Sync."""
     result = await sync_sap_open_pos(db, triggered_by=f"Manual Admin ({current_user.full_name})")

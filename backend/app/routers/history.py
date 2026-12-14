@@ -2,14 +2,19 @@
 History Router — Closed PO history (Status C).
 """
 
-from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_permission
+from app.dependencies import (
+    get_current_user,
+    get_effective_user_allowed_groups,
+    is_user_allowed_group,
+    require_permission,
+)
 from app.models.po import POHeader, POItem, POItemAuditLog
 from app.models.user import User
 from app.schemas.po import POItemResponse
@@ -21,6 +26,8 @@ router = APIRouter(prefix="/api/history", tags=["History"])
 async def list_history_items(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(require_permission("/history", "view"))],
+    limit: Optional[int] = Query(None, ge=1, le=5000, description="Optional max records cap"),
+    offset: int = Query(0, ge=0, description="Optional pagination offset"),
 ):
     """Get all closed PO items (Status 'closed' or POHeader status 'C') with eager loaded sub-items."""
     stmt = (
@@ -33,8 +40,11 @@ async def list_history_items(
     result = await db.execute(stmt)
     rows = result.all()
 
+    user_allowed = get_effective_user_allowed_groups(current_user)
     items_response: list[POItemResponse] = []
     for item, header in rows:
+        if not is_user_allowed_group(user_allowed, item.item_group or "-"):
+            continue
         items_response.append(
             POItemResponse(
                 id=item.id,
@@ -67,6 +77,10 @@ async def list_history_items(
                 audit_logs=[],
             )
         )
+    if offset > 0:
+        items_response = items_response[offset:]
+    if limit is not None:
+        items_response = items_response[:limit]
     return items_response
 
 
@@ -77,6 +91,15 @@ async def get_history_item_audit_logs(
     current_user: Annotated[User, Depends(require_permission("/history", "view"))],
 ):
     """Lazy load audit logs for a specific closed PO item on modal open."""
+    item = (await db.execute(select(POItem).where(POItem.id == item_id))).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    user_allowed = get_effective_user_allowed_groups(current_user)
+    if not is_user_allowed_group(user_allowed, item.item_group or "-"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ไม่มีสิทธิ์เข้าถึงประวัติรายการสินค้ากลุ่มนี้",
+        )
     stmt = (
         select(POItemAuditLog)
         .where(POItemAuditLog.po_item_id == item_id)

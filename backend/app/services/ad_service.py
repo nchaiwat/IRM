@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.system_setting import SystemSetting
+from app.utils.url_guard import validate_outbound_url
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +80,10 @@ async def verify_ad_credentials(
     )
 
     try:
+        validated_gw = validate_outbound_url(gateway_url, allow_private_intranet=True)
         # Note: verify=False allows self-signed certs over reverse tunnel / intranet HTTPS
-        async with httpx.AsyncClient(timeout=10.0, verify=False) as client:
-            resp = await client.post(gateway_url, json=payload, headers=headers)
+        async with httpx.AsyncClient(timeout=10.0, verify=False, follow_redirects=False) as client:
+            resp = await client.post(validated_gw, json=payload, headers=headers)
 
             try:
                 resp_json = resp.json()

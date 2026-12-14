@@ -1,9 +1,9 @@
 # 📌 IRM System — HANDOFF & PROGRESS LOG
 
-> **วันที่บันทึก:** 11 ธันวาคม 2026 (10:30 น.)  
-> **สถานะโครงการ:** Live & Verified at Central IAM Specification v2.17.0 (`https://irm.windowasia.com`)  
+> **วันที่บันทึก:** 14 ธันวาคม 2026 (13:30 น.)  
+> **สถานะโครงการ:** Ready for Deploy at Central IAM Specification v2.18.0 (`https://irm.windowasia.com`)  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
-> **Latest Code Commit:** `bdef2a7` (`feat(ciam): implement Enterprise CIAM Integration v2.16.0-v2.17.0 compliance`)  
+> **Latest Code Commit:** *(pending commit)*  
 > **VPS Hostinger Path:** `/var/www/Irm`  
 
 ---
@@ -15,6 +15,22 @@
 ---
 
 ## 🏗️ 2. สรุปความคืบหน้าและการพัฒนางานล่าสุด
+
+### -2) 🛡️ มาตรฐาน Central IAM Enterprise Specification v2.18.0 — OWASP API Security Top 10 (2023) & ThaiCERT (14 ธันวาคม 2026)
+* **BOLA / BFLA / BOPLA Hardening (API1, API3, API5):**
+  * อัปเกรด `CIAM_FRAMEWORK_VERSION = "2.18.0"` ใน [`ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py)
+  * เพิ่ม Auditor Read-Only Guard (`403 Forbidden` สำหรับ `create`/`edit`/`delete`) และ `require_any_permission` ใน [`dependencies.py`](file:///d:/Python/IRM/backend/app/dependencies.py)
+  * เพิ่มการตรวจสอบ `require_permission` และ Item-Group Ownership (`_assert_item_group_access`) ใน [`operation.py`](file:///d:/Python/IRM/backend/app/routers/operation.py) และ [`history.py`](file:///d:/Python/IRM/backend/app/routers/history.py), ใส่ `require_any_permission`/`require_permission` ใน [`groups.py`](file:///d:/Python/IRM/backend/app/routers/groups.py) และ [`sap.py`](file:///d:/Python/IRM/backend/app/routers/sap.py)
+  * [`supplier_portal.py`](file:///d:/Python/IRM/backend/app/routers/supplier_portal.py): ตัด `supplier_code` Fallback ออก (บังคับ `SupplierPortalToken` เท่านั้น), ตรวจ Ownership (`supplier_code`/`po_number`) ทุก `item_id` ใน `/submit`, และแก้บั๊ก `is_single_po`
+  * [`settings.py`](file:///d:/Python/IRM/backend/app/routers/settings.py): เพิ่มการ Mask รหัสผ่าน (`smtp_password`, `sap_password`, `ad_secret_key`, `telegram_bot_token`) ใน `GET /api/settings` และกันเขียนทับ/ทดสอบด้วยค่า Mask (คง `management_api_key`, `qms_api_key`, `sap_ingest_token` ให้ Admin กดดู/Copy ได้ตามนโยบาย)
+* **Auth Hygiene, Scoped Rate Limiters & Pagination/Payload Caps (API2, API4, API6):**
+  * ใช้ `secrets.compare_digest` และ `extract_client_ip` ใน [`qms_integration.py`](file:///d:/Python/IRM/backend/app/routers/qms_integration.py) และ [`sap.py`](file:///d:/Python/IRM/backend/app/routers/sap.py)
+  * เพิ่ม `POST /api/users/telegram-bind-status` และปรับ [`TelegramSyncModal.tsx`](file:///d:/Python/IRM/frontend/src/components/common/TelegramSyncModal.tsx) ให้ส่ง Token ใน Body (ตัด `?token=` ออกจาก Query String)
+  * เพิ่ม `auth_aux_rate_limiter`, `ai_chat_rate_limiter`, `notification_rate_limiter`, `portal_rate_limiter` ใน [`bot_defense.py`](file:///d:/Python/IRM/backend/app/utils/bot_defense.py) ครอบคลุม `/refresh`, `/sso/authorize-url`, `/ai/chat`, Email/Telegram, และ Supplier Portal
+  * จำกัด Request Body (`2 MB` default, `10 MB` สำหรับ SAP Push / Bulk Import → HTTP `413`) ใน [`main.py`](file:///d:/Python/IRM/backend/app/main.py) และจำกัด `logs.py` `page_size <= 100` พร้อม Optional `limit` บน List Endpoints
+* **SSRF Guard, No-Redirect Outbound HTTP & Production Hardening (API7, API8, API9, API10):**
+  * สร้าง [`url_guard.py`](file:///d:/Python/IRM/backend/app/utils/url_guard.py) (`validate_outbound_url` + `NoRedirectHandler`) บล็อก Cloud Metadata / Link-Local (`169.254.0.0/16`, `metadata.google.internal`, `fd00:ec2::254`) และใส่ `follow_redirects=False` ทุกจุดใน [`ai_copilot_service.py`](file:///d:/Python/IRM/backend/app/services/ai_copilot_service.py), [`ad_service.py`](file:///d:/Python/IRM/backend/app/services/ad_service.py), [`telegram_service.py`](file:///d:/Python/IRM/backend/app/services/telegram_service.py), [`sap_service.py`](file:///d:/Python/IRM/backend/app/services/sap_service.py), [`ciam_sso_client.py`](file:///d:/Python/IRM/backend/app/services/ciam_sso_client.py), [`ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py), [`telegram.py`](file:///d:/Python/IRM/backend/app/routers/telegram.py), [`logs.py`](file:///d:/Python/IRM/backend/app/routers/logs.py)
+  * ปิด `/docs`, `/redoc`, `/openapi.json` บน Production ใน [`main.py`](file:///d:/Python/IRM/backend/app/main.py) (เมื่อ `APP_ENV=production` ใน [`docker-compose.yml`](file:///d:/Python/IRM/docker-compose.yml)) และ [`nginx.conf`](file:///d:/Python/IRM/nginx/nginx.conf), จำกัด CORS Production, เพิ่ม Security Headers (`nosniff`, `DENY`, `Referrer-Policy`), ซ่อน Stack Trace ใน Error 500, และขึ้นทะเบียน API Inventory ครบทุก Endpoint ใน [`04-data-and-api.md`](file:///d:/Python/IRM/docs/blueprint/04-data-and-api.md)
 
 ### -1) 🔐 มาตรฐาน Central IAM Enterprise Specification v2.16.0 – v2.17.0 (11 ธันวาคม 2026)
 * **Coordinated Cross-App Idle Timeout & Mandatory `prompt=login` (หมวด H — v2.17.0):**
@@ -157,7 +173,7 @@
 cd /var/www/Irm
 git pull origin main
 docker compose -f docker-compose.yml build --no-cache irm-backend irm-frontend
-docker compose -f docker-compose.yml up -d --force-recreate irm-backend irm-frontend
+docker compose -f docker-compose.yml up -d --force-recreate irm-backend irm-frontend irm-nginx
 docker compose -f docker-compose.yml ps
 docker compose -f docker-compose.yml logs irm-backend --tail 25
 ```

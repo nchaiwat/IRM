@@ -18,6 +18,7 @@ from app.models.system_setting import SystemSetting
 from app.models.transaction_log import TransactionLog
 from app.models.user import User
 from app.services.log_service import record_transaction_log
+from app.utils.url_guard import validate_outbound_url
 
 router = APIRouter(prefix="/api/logs", tags=["Transaction Logs"])
 
@@ -66,7 +67,7 @@ async def list_transaction_logs(
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=200),
+    page_size: int = Query(50, ge=1, le=100),
 ):
     """
     List transaction logs with robust filtering (category, status, keyword, date range) and pagination.
@@ -189,7 +190,7 @@ async def get_single_log(
     return LogItemResponse.model_validate(log_entry)
 
 
-@router.post("/trigger-qms-export")
+@router.post("/trigger-qms-export", deprecated=True)
 async def trigger_qms_export(
     current_user: Annotated[User, Depends(require_permission("/admin/logs", "edit"))],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -254,11 +255,12 @@ async def trigger_qms_export(
 
     if qms_webhook_url.startswith("http://") or qms_webhook_url.startswith("https://"):
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            validated_qms_url = validate_outbound_url(qms_webhook_url, allow_private_intranet=True)
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
                 headers = {"Content-Type": "application/json"}
                 if qms_api_key:
                     headers["X-API-KEY"] = qms_api_key
-                res = await client.post(qms_webhook_url, json=full_payload, headers=headers)
+                res = await client.post(validated_qms_url, json=full_payload, headers=headers)
                 http_code = res.status_code
                 try:
                     response_body = res.json()

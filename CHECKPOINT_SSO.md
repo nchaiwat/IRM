@@ -1,7 +1,7 @@
 # 📌 IRM — Central IAM SSO Integration Checkpoint
 
 > บันทึกสถานะการพัฒนาระบบเชื่อมต่อ Central IAM SSO ตามเอกสาร `docs/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`  
-> อัปเดตล่าสุด: 11 ธันวาคม 2026 (CIAM Specification v2.17.0 Compliant)
+> อัปเดตล่าสุด: 14 ธันวาคม 2026 (CIAM Specification v2.18.0 Compliant)
 
 ---
 
@@ -45,6 +45,10 @@
   - [x] **หมวด H (v2.17.0):** Coordinated SSO Idle Logout (`/api/v1/oauth/logout?full_logout=1&reason=idle_timeout`), Mandatory `prompt=login&reason=idle_timeout`, Framework Version `"2.17.0"`, และ Strict OIDC `issuer` verification
   - [x] **หมวด F (v2.16.0):** Clock-Skew-Proof Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`), Monotonic Fallback, `autoComplete` Password Manager Compatibility, Rate Limit บน `/api/auth/sso/callback`, `BG-02` Log, แบนเนอร์ Break-Glass และ Mask Secrets ใน `GET /api/settings`
   - [x] **หมวด I (v2.16.0):** Docs-as-Code 5 ไฟล์ใน `docs/blueprint/*.md` (Zero Secrets + Docker Mount), Admin-Only API `GET /api/v1/system/blueprint` & `/export`, หน้า `/admin/settings/blueprint` (Mermaid + Search + Export `.md` + Print/PDF), และกฎ "No Doc, No Done" ใน `AGENTS.md`
+- [x] **Step 9: มาตรฐาน Enterprise Central IAM v2.18.0 — OWASP API Security Top 10 (2023) (14/12/2026)**
+  - [x] **หมวด J (API1, API3, API5):** Item-group ownership checks (`operation.py`, `history.py`), Token-only ownership enforcement (`supplier_portal.py`), `require_permission` / `require_any_permission` (`groups.py`, `sap.py`, `operation.py`), `Auditor` Read-Only guard (`dependencies.py`), และ Password Secret Masking ใน `GET /api/settings` (คง 3 API Keys ให้ Admin ดู/Copy ได้)
+  - [x] **หมวด J (API2, API4, API6):** `secrets.compare_digest` (`qms_integration.py`, `sap.py`), `POST /api/users/telegram-bind-status` แทน `?token=`, Scoped Rate Limiters (`auth_aux`, `ai_chat`, `notification`, `portal`), Payload Cap `2 MB`/`10 MB` (`413`), และ `logs.py` `page_size <= 100`
+  - [x] **หมวด J (API7, API8, API9, API10):** `url_guard.py` + `follow_redirects=False` / `NoRedirectHandler` ทุก Outbound HTTP Call, ปิด `/docs`/`/redoc`/`/openapi.json` บน Production (`APP_ENV=production` + Nginx 404), Security Headers, Global Safe Error 500, API Inventory ใน `docs/blueprint/04-data-and-api.md`, และ `CIAM_FRAMEWORK_VERSION = "2.18.0"`
 - [x] พร้อม Git Commit & Push เพื่อ Deploy ขึ้น VPS Hostinger (`/var/www/Irm`)
 
 ---

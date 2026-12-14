@@ -1,7 +1,7 @@
 # 🧠 IRM Project — MEMORY & WORKFLOW RULES
 
 > **บันทึกข้อตกลง กฎเหล็ก และบริบทสำคัญของระบบ IRM (Incoming Raw Material)**  
-> **อัปเดตล่าสุด:** 11 ธันวาคม 2026  
+> **อัปเดตล่าสุด:** 14 ธันวาคม 2026  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
 > **Production URL:** `https://irm.windowasia.com`  
 > **VPS Hostinger Path:** `/var/www/Irm`
@@ -151,7 +151,11 @@
 * `verify_central_management_access` อ่าน `x-ciam-origin-ip` -> `x-origin-ip` -> `x-forwarded-for` (`.split(",")[0].strip()`) และบังคับรวม `"157.173.219.153"` ไว้ใน `allowed_ips` เสมอ (พร้อมใช้ `network_ip` เมื่อ `X-Management-API-Key` ไม่ถูกต้อง)
 * `handle_sso_callback` บันทึก `ciam_origin_ip` (`157.173.219.153`) ลง `details["ip"]` และ `ip_address` สำหรับเหตุการณ์หลังยืนยัน JWKS (`login_success`, `auto_provision_user`, `account_deactivated`) และเก็บ IP เบราว์เซอร์ไว้ใน `details["browser_ip"]` ส่วน `toggle_break_glass_mode` อ่านผ่าน `_extract_request_ip(..., prefer_ciam_origin=True)` และต้องผ่านสิทธิ์ Admin (`/admin/settings`, `edit`)
 
-### 3.14 มาตรฐาน Central IAM Enterprise Integration v2.15.0–v2.17.0 (11 ธันวาคม 2026)
+### 3.14 มาตรฐาน Central IAM Enterprise Integration v2.15.0–v2.18.0 (14 ธันวาคม 2026)
+* **OWASP API Security Top 10 (2023) & ThaiCERT Compliance (หมวด J — v2.18.0):**
+  * **BOLA/BFLA/BOPLA:** Item-Group Ownership Check ใน `operation.py`/`history.py`, Cryptographic Token Ownership ใน `supplier_portal.py`, `require_permission` บน `groups.py`/`sap.py`/`operation.py`, `Auditor` Read-Only Guard, และ Mask Password Secrets ใน `GET /api/settings` (คง `management_api_key`, `qms_api_key`, `sap_ingest_token` ให้ Admin กดดู/Copy ได้ตามนโยบาย)
+  * **Token Hygiene & Scoped Rate Limits:** `secrets.compare_digest` บน M2M/QMS/SAP Keys, `POST /api/users/telegram-bind-status` แทน `?token=`, Scoped Rate Limiters (`ai_chat`, `notification`, `auth_aux`, `portal`), Payload Cap `2 MB`/`10 MB` (`HTTP 413`), และ `logs.py` `page_size <= 100`
+  * **SSRF & Production Hardening:** `url_guard.validate_outbound_url` (บล็อก Metadata/Link-Local, อนุญาต Intranet AD Gateway/Ollama/SAP API) + `follow_redirects=False` ทุก Outbound Call, ปิด `/docs`/`/redoc`/`/openapi.json` บน Production (`APP_ENV=production` + Nginx 404), Security Headers, Global Safe 500 Handler, API Inventory ใน `04-data-and-api.md`, และ `"framework_version": "2.18.0"`
 * **Configurable Idle Session Timeout & Coordinated SSO Logout (หมวด H — v2.15.0 / v2.17.0):** Dual-Timer Session (`ciam_session_ttl_minutes` Hard Limit + `ciam_idle_timeout_minutes` Sliding Inactivity Limit พร้อม `ciam_idle_warning_seconds` นับถอยหลัง) ตรวจสอบทั้งฝั่ง Backend (`session_activity_service.py` + `get_current_user` ส่ง Header `X-Session-Expired: idle_timeout` และบันทึก Log `TO-01`) และฝั่ง Frontend (`useIdleTimeout` + `IdleTimeoutWarningModal` + `triggerCoordinatedIdleLogout` ส่งผ่าน `/api/v1/oauth/logout?full_logout=1&reason=idle_timeout` และแนบ `prompt=login&reason=idle_timeout` ตอน Re-auth)
 * **Clock-Skew-Proof Bot Defense (หมวด F — v2.16.0):** Endpoint `GET /api/v1/auth/login-challenge` ออก Server-Signed HMAC Challenge (`delta_ms >= 350ms`) แทน Client Timestamp, `client_elapsed_ms` Monotonic Fallback, `autoComplete="username"`/`"current-password"`, Rate Limit บน `/api/auth/sso/callback`, และ `BG-02` (`fallback_ad_login`)
 * **In-App System Blueprint Docs-as-Code (หมวด I — v2.16.0):** เอกสาร 5 ไฟล์ใน `docs/blueprint/*.md` (Zero Secrets) + Admin/Auditor API `GET /api/v1/system/blueprint` & `/export` + หน้า `/admin/settings/blueprint` (Mermaid Renderer, Search, Export `.md`, Print/PDF) + กฎ "No Doc, No Done" ใน `AGENTS.md`

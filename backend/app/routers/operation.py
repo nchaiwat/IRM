@@ -3,10 +3,10 @@ Operation Router — Manage open PO items, update estimate date/qty, split sub-i
 """
 
 from datetime import datetime, timezone, timedelta
-from typing import Annotated
+from typing import Annotated, Optional
 from pydantic import BaseModel
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,10 +33,22 @@ class SubItemUpdateInput(BaseModel):
     quantity: float
 
 
+def _assert_item_group_access(current_user: User, item_group: str | None) -> None:
+    """Enforce item-group level BOLA protection for PO operations (OWASP API1:2023)."""
+    user_allowed = get_effective_user_allowed_groups(current_user)
+    if not is_user_allowed_group(user_allowed, item_group or "-"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ไม่มีสิทธิ์เข้าถึงหรือแก้ไขกลุ่มสินค้านี้",
+        )
+
+
 @router.get("", response_model=list[POItemResponse])
 async def list_open_po_items(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(require_permission("/operation", "view"))],
+    limit: Optional[int] = Query(None, ge=1, le=5000, description="Optional max records cap"),
+    offset: int = Query(0, ge=0, description="Optional pagination offset"),
 ):
     """
     High-performance endpoint: Get all open PO items for Operation page.
@@ -98,13 +110,17 @@ async def list_open_po_items(
                 audit_logs=[],
             )
         )
+    if offset > 0:
+        items_response = items_response[offset:]
+    if limit is not None:
+        items_response = items_response[:limit]
     return items_response
 
 
 @router.post("/sync-sap")
 async def manual_sync_sap(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """Manually trigger SAP B1 Sync (Runs SQL Query Report 8)."""
     try:
@@ -123,7 +139,7 @@ async def update_po_item(
     item_id: int,
     data: POItemUpdate,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """
     Update PO Item Estimate Date/Qty or Sub-Items.
@@ -139,6 +155,7 @@ async def update_po_item(
 
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    _assert_item_group_access(current_user, item.item_group)
 
     now_dt = datetime.now(timezone.utc)
 
@@ -284,7 +301,7 @@ async def update_single_sub_item(
     sub_item_id: int,
     data: SubItemUpdateInput,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """
     Update a single SubItem's Estimate Date and Qty.
@@ -296,6 +313,7 @@ async def update_single_sub_item(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sub Item not found")
 
     item = (await db.execute(select(POItem).where(POItem.id == sub_item.po_item_id))).scalar_one()
+    _assert_item_group_access(current_user, item.item_group)
 
     # Calculate other subitems sum
     stmt_others = select(SubItem).where(SubItem.po_item_id == item.id).where(SubItem.id != sub_item_id)
@@ -384,7 +402,7 @@ async def update_single_sub_item(
 async def delete_single_sub_item(
     sub_item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """Delete a single SubItem round. Updates parent estimate totals."""
     stmt = select(SubItem).where(SubItem.id == sub_item_id)
@@ -393,6 +411,7 @@ async def delete_single_sub_item(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sub Item not found")
 
     item = (await db.execute(select(POItem).where(POItem.id == sub_item.po_item_id))).scalar_one()
+    _assert_item_group_access(current_user, item.item_group)
 
     await db.delete(sub_item)
     await db.flush()
@@ -467,7 +486,7 @@ async def delete_single_sub_item(
 async def accept_supplier_response(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """
     Accept supplier provided Date/Qty.
@@ -483,6 +502,7 @@ async def accept_supplier_response(
 
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    _assert_item_group_access(current_user, item.item_group)
 
     item.status = "confirmed"
     item.is_new = False
@@ -546,7 +566,7 @@ async def accept_supplier_response(
 async def confirm_po_item(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """
     Directly confirm a PO item (e.g. from SAP or default Lead Time date).
@@ -562,6 +582,7 @@ async def confirm_po_item(
 
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    _assert_item_group_access(current_user, item.item_group)
 
     item.status = "confirmed"
     item.is_new = False
@@ -625,7 +646,7 @@ async def confirm_po_item(
 async def unlock_single_item(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """
     Manually unlock a single item currently locked under Supplier Portal.
@@ -639,6 +660,7 @@ async def unlock_single_item(
     item = (await db.execute(stmt)).scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    _assert_item_group_access(current_user, item.item_group)
 
     old_locked_by = item.locked_by
     item.locked_by = None
@@ -714,7 +736,7 @@ async def unlock_single_item(
 async def get_item_portal_link(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """
     Generate an Encrypted Portal Token for the ENTIRE PO of this item and lock all items in the PO.
@@ -731,6 +753,7 @@ async def get_item_portal_link(
     item = (await db.execute(stmt)).scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    _assert_item_group_access(current_user, item.item_group)
 
     header = (await db.execute(select(POHeader).where(POHeader.id == item.po_header_id))).scalar_one()
 
@@ -850,11 +873,16 @@ async def get_item_portal_link(
 async def get_item_audit_logs(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "view"))],
 ):
     """
     Lazy load complete audit trail history for a single item when modal is opened.
     """
+    item = (await db.execute(select(POItem).where(POItem.id == item_id))).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    _assert_item_group_access(current_user, item.item_group)
+
     stmt = (
         select(POItemAuditLog)
         .where(POItemAuditLog.po_item_id == item_id)
@@ -868,7 +896,7 @@ async def get_item_audit_logs(
 async def lock_single_item_for_supplier(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/operation", "edit"))],
 ):
     """
     Relock an item to Supplier Portal mode (awaiting_supplier).
@@ -882,6 +910,7 @@ async def lock_single_item_for_supplier(
     item = (await db.execute(stmt)).scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PO Item not found")
+    _assert_item_group_access(current_user, item.item_group)
 
     header = (await db.execute(select(POHeader).where(POHeader.id == item.po_header_id))).scalar_one()
 

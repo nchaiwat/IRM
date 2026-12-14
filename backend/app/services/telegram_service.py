@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.system_setting import SystemSetting
 from app.models.po import POHeader, POItem
 from app.services.log_service import record_transaction_log
+from app.utils.url_guard import validate_outbound_url
 
 
 THAI_MONTHS_SHORT = [
@@ -69,7 +70,10 @@ async def send_telegram_message_detailed(
         if not target_chat:
             return False, "ยังไม่ได้ระบุ Telegram Chat ID ผู้รับ"
 
-        endpoint = f"{api_url}/bot{bot_token}/sendMessage"
+        validated_api_url = validate_outbound_url(
+            api_url.rstrip("/"), allowed_hosts={"api.telegram.org"}, require_https=True
+        )
+        endpoint = f"{validated_api_url}/bot{bot_token}/sendMessage"
         payload = {
             "chat_id": target_chat,
             "text": message_text,
@@ -77,7 +81,7 @@ async def send_telegram_message_detailed(
             "disable_web_page_preview": True,
         }
 
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
             res = await client.post(endpoint, json=payload)
             data = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}
 

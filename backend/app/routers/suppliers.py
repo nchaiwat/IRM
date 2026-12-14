@@ -1,7 +1,7 @@
 from datetime import datetime, timezone, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.services.email_service import (
     send_single_supplier_email,
     send_batch_portal_emails,
 )
+from app.utils.bot_defense import enforce_rate_limit, notification_rate_limiter
 
 router = APIRouter(prefix="/api/suppliers", tags=["Supplier Master"])
 
@@ -27,9 +28,13 @@ router = APIRouter(prefix="/api/suppliers", tags=["Supplier Master"])
 async def list_suppliers(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(require_permission("/suppliers", "view"))],
+    limit: Optional[int] = Query(None, ge=1, le=5000, description="Optional max records cap"),
+    offset: int = Query(0, ge=0, description="Optional pagination offset"),
 ):
     """List all supplier masters."""
-    stmt = select(SupplierMaster).order_by(SupplierMaster.supplier_code.asc())
+    stmt = select(SupplierMaster).order_by(SupplierMaster.supplier_code.asc()).offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
     result = await db.execute(stmt)
     return result.scalars().all()
 
@@ -151,6 +156,7 @@ async def broadcast_portal_emails(
     current_user: Annotated[User, Depends(require_permission("/suppliers", "edit"))],
 ):
     """Manual trigger to batch broadcast portal links to all active suppliers (Rate-limited, max 100)."""
+    enforce_rate_limit(notification_rate_limiter, f"email:{current_user.username}")
     try:
         result = await send_batch_portal_emails(db, max_suppliers=100)
         return {
@@ -255,6 +261,7 @@ async def send_portal_email(
     current_user: Annotated[User, Depends(require_permission("/suppliers", "edit"))],
 ):
     """Send Supplier Portal Cryptographic Token Link with No-Reply banner and Item Lock."""
+    enforce_rate_limit(notification_rate_limiter, f"email:{current_user.username}")
     supplier = (await db.execute(select(SupplierMaster).where(SupplierMaster.id == supplier_id))).scalar_one_or_none()
     if not supplier:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")

@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import require_any_permission, require_permission
 from app.models.auth_matrix import AuthMatrix
 from app.models.group import Group
 from app.models.user import User
@@ -21,7 +21,10 @@ router = APIRouter(prefix="/api/groups", tags=["Groups"])
 @router.get("", response_model=list[GroupResponse])
 async def list_groups(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[
+        User,
+        Depends(require_any_permission([("/admin/groups", "view"), ("/admin/users", "view"), ("/admin/settings", "view")])),
+    ],
 ):
     """List all groups along with user counts."""
     stmt = select(Group).order_by(Group.id.asc())
@@ -55,7 +58,7 @@ async def list_groups(
 async def create_group(
     data: GroupCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/admin/groups", "create"))],
 ):
     """Create a new group."""
     existing = await db.execute(select(Group).where(Group.name == data.name))
@@ -94,7 +97,7 @@ async def update_group(
     group_id: int,
     data: GroupUpdate,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/admin/groups", "edit"))],
 ):
     """Update group details."""
     stmt = select(Group).where(Group.id == group_id)
@@ -138,7 +141,7 @@ async def update_group(
 async def delete_group(
     group_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_permission("/admin/groups", "delete"))],
 ):
     """Delete a group if there are no active users in it and it's not the Admin group."""
     stmt = select(Group).where(Group.id == group_id)

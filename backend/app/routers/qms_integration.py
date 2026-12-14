@@ -4,6 +4,7 @@ Protected by API Key Authentication (X-API-Key or Bearer token), with full Trans
 """
 
 from datetime import datetime, timezone, date
+import secrets
 from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import select
@@ -14,6 +15,7 @@ from app.database import get_db
 from app.models.po import POHeader, POItem, SubItem
 from app.models.system_setting import SystemSetting
 from app.services.log_service import record_transaction_log
+from app.utils.bot_defense import extract_client_ip
 
 router = APIRouter(prefix="/api/external/qms", tags=["QMS Integration API"])
 
@@ -44,7 +46,7 @@ async def verify_qms_api_key(
     authorization: Annotated[Optional[str], Header(alias="Authorization")] = None,
 ) -> str:
     """Validate QMS Secret API Key from X-API-Key or Bearer Token Header."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = extract_client_ip(request)
 
     # 1. Fetch configured API key from System Settings
     stmt = select(SystemSetting).where(SystemSetting.key == "qms_api_key")
@@ -71,7 +73,7 @@ async def verify_qms_api_key(
     elif authorization and authorization.startswith("Bearer "):
         provided_key = authorization[7:].strip()
 
-    if not provided_key or provided_key != valid_key:
+    if not provided_key or not secrets.compare_digest(provided_key, valid_key):
         await record_transaction_log(
             category="qms_integration",
             action="qms_auth_failed",
@@ -118,7 +120,7 @@ async def get_confirmed_inbound_deliveries_for_qms(
       - po_number: เลขที่ PO
       - item_code: รหัสสินค้า
     """
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = extract_client_ip(request)
 
     # Query only Open POs and Confirmed Items
     stmt = (

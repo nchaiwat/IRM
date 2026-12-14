@@ -69,20 +69,48 @@ async def get_current_user(
     return user
 
 
+def _is_admin_user(user: User) -> bool:
+    return bool(
+        (user.username and user.username.lower() == "admin")
+        or (user.group and user.group.name.lower() == "admin")
+    )
+
+
+def _is_auditor_user(user: User) -> bool:
+    return bool(user.group and (user.group.name or "").strip().lower() == "auditor")
+
+
+def _matrix_has_action(matrix: AuthMatrix, action: str) -> bool:
+    if action == "view":
+        return bool(matrix.can_view)
+    if action == "create":
+        return bool(matrix.can_create)
+    if action == "edit":
+        return bool(matrix.can_edit)
+    if action == "delete":
+        return bool(matrix.can_delete)
+    return False
+
+
 def require_permission(menu_path: str, action: str = "view"):
     """
     Dependency factory to check if the current user has permission for a specific menu and action.
     Action can be: 'view', 'create', 'edit', 'delete'.
+    Enforces Read-Only restriction for Auditor role (OWASP API5:2023).
     """
     async def permission_checker(
         current_user: Annotated[User, Depends(get_current_user)],
         db: Annotated[AsyncSession, Depends(get_db)],
     ) -> User:
         # Admin bypass if user is 'admin' or belongs to 'Admin' group
-        if (current_user.username and current_user.username.lower() == "admin") or (
-            current_user.group and current_user.group.name.lower() == "admin"
-        ):
+        if _is_admin_user(current_user):
             return current_user
+
+        if _is_auditor_user(current_user) and action in ("create", "edit", "delete"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Auditor role is strictly read-only",
+            )
 
         if not current_user.group_id:
             raise HTTPException(
@@ -109,17 +137,7 @@ def require_permission(menu_path: str, action: str = "view"):
                 detail=f"Access denied for route {menu_path}",
             )
 
-        has_perm = False
-        if action == "view":
-            has_perm = matrix.can_view
-        elif action == "create":
-            has_perm = matrix.can_create
-        elif action == "edit":
-            has_perm = matrix.can_edit
-        elif action == "delete":
-            has_perm = matrix.can_delete
-
-        if not has_perm:
+        if not _matrix_has_action(matrix, action):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Permission '{action}' denied for route {menu_path}",
@@ -128,6 +146,59 @@ def require_permission(menu_path: str, action: str = "view"):
         return current_user
 
     return permission_checker
+
+
+def require_any_permission(checks: list[tuple[str, str]]):
+    """
+    Dependency factory allowing access if the current user satisfies ANY (menu_path, action) check.
+    Enforces Read-Only restriction for Auditor role on write actions.
+    """
+    async def any_permission_checker(
+        current_user: Annotated[User, Depends(get_current_user)],
+        db: Annotated[AsyncSession, Depends(get_db)],
+    ) -> User:
+        if _is_admin_user(current_user):
+            return current_user
+
+        effective_checks = checks
+        if _is_auditor_user(current_user):
+            effective_checks = [(path, act) for path, act in checks if act == "view"]
+            if not effective_checks:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Auditor role is strictly read-only",
+                )
+
+        if not current_user.group_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="User has no assigned group",
+            )
+
+        from app.models.menu import Menu
+        menu_paths = list({path for path, _ in effective_checks})
+        stmt = (
+            select(Menu.path, AuthMatrix)
+            .join(Menu, AuthMatrix.menu_id == Menu.id)
+            .where(
+                AuthMatrix.group_id == current_user.group_id,
+                Menu.path.in_(menu_paths),
+            )
+        )
+        rows = (await db.execute(stmt)).all()
+        matrix_by_path = {path: matrix for path, matrix in rows}
+
+        for menu_path, action in effective_checks:
+            matrix = matrix_by_path.get(menu_path)
+            if matrix and _matrix_has_action(matrix, action):
+                return current_user
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied for requested resource",
+        )
+
+    return any_permission_checker
 
 
 def get_effective_user_allowed_groups(user: User) -> str:

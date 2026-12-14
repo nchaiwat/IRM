@@ -160,10 +160,10 @@ export const TelegramSyncModal: React.FC<TelegramSyncModalProps> = ({
     if (isOpen && viewMode === 'qr_sync' && tokenData?.token && status === 'pending') {
       pollIntervalRef.current = setInterval(async () => {
         try {
-          const res = await api.get<{
+          const res = await api.post<{
             status: 'pending' | 'completed' | 'expired';
             telegram_chat_id?: string;
-          }>(`/api/users/telegram-bind-status?token=${tokenData.token}`);
+          }>('/api/users/telegram-bind-status', { token: tokenData.token });
 
           if (res.data.status === 'completed' && res.data.telegram_chat_id) {
             setStatus('completed');

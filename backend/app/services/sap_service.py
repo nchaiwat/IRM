@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.system_setting import SystemSetting
 from app.models.master import ItemMaster, SupplierMaster
 from app.models.po import POHeader, POItem, POItemAuditLog, SubItem
+from app.utils.url_guard import validate_outbound_url
 
 logger = logging.getLogger(__name__)
 
@@ -246,12 +247,13 @@ async def fetch_real_sap_data(db: AsyncSession) -> List[Dict[str, Any]]:
         if not api_url:
             raise RuntimeError("ตั้งค่า SAP Sync Mode เป็น API แต่ยังไม่ได้ระบุ URL (sap_api_url)")
 
+        validated_sap_url = validate_outbound_url(api_url, allow_private_intranet=True)
         headers = {"Accept": "application/json"}
         if api_token:
             headers["Authorization"] = f"Bearer {api_token}"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.get(api_url, headers=headers)
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
+            resp = await client.get(validated_sap_url, headers=headers)
             if resp.status_code != 200:
                 raise RuntimeError(f"SAP API Error (HTTP {resp.status_code}): {resp.text[:200]}")
 

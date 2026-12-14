@@ -27,11 +27,13 @@
 
 | Module | Key Functions / Classes | Purpose |
 | :--- | :--- | :--- |
-| `ciam_config_service.py` | `CIAM_FRAMEWORK_VERSION`, `get_ciam_settings`, `invalidate_ciam_cache`, `test_ciam_connection_sync` | Dynamic CIAM config cache from `system_settings` (Zero `.env`) |
-| `ciam_sso_client.py` | `CiamSsoClient` (`generate_pkce`, `get_authorize_url`, `exchange_code_for_tokens`, `verify_id_token`) | OIDC PKCE client + JWKS RS256 verification (`iss`, `aud`, `exp`) |
+| `ciam_config_service.py` | `CIAM_FRAMEWORK_VERSION` (`2.18.0`), `get_ciam_settings`, `invalidate_ciam_cache`, `test_ciam_connection_sync` | Dynamic CIAM config cache from `system_settings` (Zero `.env`) + SSRF-guarded discovery/JWKS check |
+| `ciam_sso_client.py` | `CiamSsoClient` (`generate_pkce`, `get_authorize_url`, `exchange_code_for_tokens`, `verify_id_token`) | OIDC PKCE client + JWKS RS256 verification (`iss`, `aud`, `exp`) with `NoRedirectHandler` |
 | `session_activity_service.py` | `touch_session_activity`, `revoke_user_sessions`, `check_and_slide_session` | Redis + memory fallback sliding idle timeout & instant revocation |
 | `log_service.py` | `record_transaction_log`, `_resolve_log_ip` | Mandatory `ip_address` audit logging (client IP or `127.0.0.1 (SYSTEM)`) |
-| `bot_defense.py` | `SlidingWindowRateLimiter`, `create_login_challenge`, `verify_login_challenge`, `extract_client_ip` | 3-layer bot defense: IP rate limit, honeypot support, HMAC challenge |
+| `bot_defense.py` | `SlidingWindowRateLimiter`, `spoke_rate_limiter`, `auth_aux_rate_limiter`, `ai_chat_rate_limiter`, `notification_rate_limiter`, `portal_rate_limiter`, `enforce_rate_limit`, `create_login_challenge`, `verify_login_challenge`, `extract_client_ip` | Scoped rate limiting, honeypot support, and HMAC timing challenge |
+| `url_guard.py` | `validate_outbound_url`, `NoRedirectHandler`, `build_no_redirect_opener` | OWASP API7/API10 SSRF guard (blocks metadata/link-local) and redirect-disabled HTTP opener |
+| `dependencies.py` | `get_current_user`, `require_permission`, `require_any_permission`, `get_effective_user_allowed_groups`, `is_user_allowed_group` | JWT + idle session check, RBAC matrix enforcement, Auditor read-only guard, item-group scoping |
 | `password_policy.py` | `validate_password_complexity`, `is_password_expired` | 8–16 char complexity + 90-day local password rotation check |
 | `request_context.py` | `current_request_ip`, `extract_first_ip` | Request-scoped `ContextVar` capturing first-hop client IP |
 | `sap_service.py` | `sync_sap_open_pos` | One-way SAP B1 Report 8 ingestion + FIFO allocation + master append |

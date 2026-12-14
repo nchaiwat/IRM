@@ -66,6 +66,19 @@ sequenceDiagram
 4. Layer 3 (Clock-Skew-Proof Timing Guard): `verify_login_challenge` checks server-clock `delta_ms >= 350` and `<= 24h` (emitting `X-Challenge-Expired: 1` when expired), with `client_elapsed_ms >= 350` fallback.
 5. Local accounts enforce 90-day rotation (`password_changed_at`, `must_change_password`) via `ForcedPasswordChangeModal`; AD logins during Break-Glass log `BG-02` (`security_break_glass` / `fallback_ad_login`).
 
+## 5. OWASP API Security Top 10 (2023) Controls (`v2.18.0`)
+
+1. **Object & Function Access Control (API1 / API5):**
+   - `operation.py` & `history.py` enforce `require_permission` plus item-group ownership (`_assert_item_group_access`) on every single-record mutation and audit endpoint.
+   - `supplier_portal.py` accepts cryptographic `SupplierPortalToken` only (no raw `supplier_code` fallback) and validates `POHeader.supplier_code` / `po_number` ownership on every submitted `item_id`.
+   - `dependencies.py` enforces strict Read-Only restriction for the `Auditor` group on `create` / `edit` / `delete` actions.
+2. **Scoped Rate Limiting & Payload Caps (API4 / API6):**
+   - Separate sliding-window limiters govern Login/SSO Callback (`spoke_rate_limiter`), Refresh/Authorize (`auth_aux_rate_limiter`), AI Copilot (`ai_chat_rate_limiter`), Email/Telegram triggers (`notification_rate_limiter`), and Supplier Portal (`portal_rate_limiter`).
+   - `main.py` enforces `HTTP 413` above `2 MB` (`10 MB` for `/api/sap/inbound-push`, `/api/items/bulk-update`, `/api/suppliers/bulk-update`).
+3. **SSRF & Outbound HTTP Hardening (API7 / API10):**
+   - `url_guard.py` (`validate_outbound_url`) blocks cloud metadata (`169.254.0.0/16`, `metadata.google.internal`, `fd00:ec2::254`), embedded credentials, and unauthorized hosts while permitting configured intranet AD Gateway / Ollama / SAP API hosts.
+   - All `httpx` and `urllib` outbound calls set `follow_redirects=False` / `NoRedirectHandler`.
+
 ## 4. Scheduled Automation Jobs (`Asia/Bangkok`)
 
 | Schedule | Job Function | Safeguard / Behavior |

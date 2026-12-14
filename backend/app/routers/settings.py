@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.models.system_setting import SystemSetting
@@ -25,8 +26,20 @@ from app.services.ciam_config_service import (
 )
 from app.services.ai_copilot_service import invalidate_ai_cache, mask_ai_api_key
 from app.services.log_service import record_transaction_log
+from app.utils.bot_defense import enforce_rate_limit, notification_rate_limiter
+from app.utils.url_guard import validate_outbound_url
 
 router = APIRouter(prefix="/api/settings", tags=["System Settings"])
+
+# Password/secret keys masked in GET /api/settings (API keys like management_api_key, qms_api_key, sap_ingest_token remain Admin-viewable per policy)
+MASKED_PASSWORD_KEYS = {
+    "ciam_client_secret",
+    "ai_api_key",
+    "smtp_password",
+    "sap_password",
+    "ad_secret_key",
+    "telegram_bot_token",
+}
 
 
 class TestEmailRequest(BaseModel):
@@ -51,7 +64,7 @@ async def get_all_settings(
     resp_list = []
     for s in settings:
         val = s.value
-        if s.data_type == "encrypted" or s.key in ("ciam_client_secret", "ai_api_key"):
+        if s.data_type == "encrypted" or s.key in MASKED_PASSWORD_KEYS:
             if s.key == "ai_api_key":
                 val = mask_ai_api_key(val) or ""
             else:
@@ -77,12 +90,21 @@ async def bulk_update_settings(
     current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Bulk update system settings by key."""
+    is_prod = get_settings().APP_ENV.strip().lower() == "production"
     updated_count = 0
     for item in data.settings:
-        if item.key == "ai_api_key" and item.value and ("..." in item.value or "****" in item.value):
+        if item.key in MASKED_PASSWORD_KEYS and item.value and ("..." in item.value or "****" in item.value):
             continue
-        if item.key == "ciam_client_secret" and item.value and "****" in item.value:
-            continue
+        if item.key in ("ciam_base_url", "ciam_ad_gateway_url", "ad_gateway_url", "telegram_api_url", "ai_base_url") and item.value and item.value.strip():
+            try:
+                if item.key == "telegram_api_url":
+                    validate_outbound_url(item.value, allowed_hosts={"api.telegram.org"}, require_https=True)
+                elif item.key == "ciam_base_url":
+                    validate_outbound_url(item.value, allow_private_intranet=not is_prod)
+                else:
+                    validate_outbound_url(item.value, allow_private_intranet=True)
+            except ValueError as url_err:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{item.key}: {url_err}")
         stmt = select(SystemSetting).where(SystemSetting.key == item.key)
         result = await db.execute(stmt)
         setting = result.scalar_one_or_none()
@@ -152,16 +174,20 @@ async def test_email_sending(
     current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Test send a test email to verify SMTP configuration."""
+    enforce_rate_limit(notification_rate_limiter, f"email:{current_user.username}")
     # Fetch SMTP Settings by keys
     smtp_keys = ["smtp_host", "smtp_port", "smtp_user", "smtp_password", "smtp_use_tls"]
     settings_rows = (await db.execute(select(SystemSetting).where(SystemSetting.key.in_(smtp_keys)))).scalars().all()
     s_map = {s.key: s.value for s in settings_rows}
 
-    # Override with request body values if provided
+    # Override with request body values if provided (ignore masked placeholder)
     smtp_host = (data.smtp_host.strip() if data.smtp_host else None) or s_map.get("smtp_host") or "smtp.gmail.com"
     smtp_port = data.smtp_port or int(s_map.get("smtp_port") or 587)
     smtp_user = (data.smtp_user.strip() if data.smtp_user else None) or s_map.get("smtp_user") or "your-email@gmail.com"
-    smtp_pass = (data.smtp_password.strip() if data.smtp_password else None) or s_map.get("smtp_password") or ""
+    raw_smtp_pass = data.smtp_password.strip() if data.smtp_password else ""
+    if not raw_smtp_pass or "****" in raw_smtp_pass or "..." in raw_smtp_pass:
+        raw_smtp_pass = ""
+    smtp_pass = raw_smtp_pass or s_map.get("smtp_password") or ""
     use_tls = s_map.get("smtp_use_tls", "true").lower() == "true"
 
     if not smtp_user or smtp_user == "your-email@gmail.com":
@@ -225,6 +251,7 @@ async def test_pu_remind_email(
     current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Manually test triggering the Daily PU Reminder Email with 2-Sheet Excel attachment."""
+    enforce_rate_limit(notification_rate_limiter, f"email:{current_user.username}")
     from app.services.email_service import send_pu_daily_reminder_email
     try:
         res = await send_pu_daily_reminder_email(
@@ -264,6 +291,7 @@ async def send_pu_remind_email_now(
     Manually triggers sending the Daily PU Reminder Email with 2-Sheet Excel attachment
     to ALL active users in PU User group.
     """
+    enforce_rate_limit(notification_rate_limiter, f"email:{current_user.username}")
     from app.services.email_service import send_pu_daily_reminder_email
     try:
         res = await send_pu_daily_reminder_email(
@@ -353,6 +381,7 @@ async def test_telegram_group(
     current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Send a test message to the configured Telegram Group."""
+    enforce_rate_limit(notification_rate_limiter, f"tg:{current_user.username}")
     settings_rows = (await db.execute(select(SystemSetting).where(SystemSetting.category == "telegram"))).scalars().all()
     s_map = {s.key: s.value for s in settings_rows}
 
@@ -388,6 +417,7 @@ async def test_telegram_morning_summary(
     current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Manually test triggering the Daily 08:00 AM Morning Summary Telegram message."""
+    enforce_rate_limit(notification_rate_limiter, f"tg:{current_user.username}")
     from app.services.telegram_service import send_telegram_morning_summary
     try:
         res = await send_telegram_morning_summary(db)
@@ -414,6 +444,7 @@ async def test_telegram_inbound_dm(
     current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
 ):
     """Manually test triggering the Daily Inbound Telegram DM simulation."""
+    enforce_rate_limit(notification_rate_limiter, f"tg:{current_user.username}")
     from app.services.telegram_service import send_user_inbound_daily_dm
     from app.models.user import User
 
@@ -527,10 +558,13 @@ async def test_ad_connection(
 
     override = {}
     if data.gateway_url:
-        override["ad_gateway_url"] = data.gateway_url
+        try:
+            override["ad_gateway_url"] = validate_outbound_url(data.gateway_url, allow_private_intranet=True)
+        except ValueError as url_err:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(url_err))
     if data.app_id:
         override["ad_app_id"] = data.app_id
-    if data.secret_key:
+    if data.secret_key and "****" not in data.secret_key and "..." not in data.secret_key:
         override["ad_secret_key"] = data.secret_key
     if data.forwarded_ip:
         override["ad_forwarded_ip"] = data.forwarded_ip
@@ -799,9 +833,15 @@ async def update_ciam_sso_settings(
     if "," in client_ip:
         client_ip = client_ip.split(",")[0].strip()
 
+    is_prod = get_settings().APP_ENV.strip().lower() == "production"
     updates: dict[str, str] = {}
     if body.ciam_base_url is not None:
-        updates["ciam_base_url"] = body.ciam_base_url.rstrip("/")
+        try:
+            updates["ciam_base_url"] = validate_outbound_url(
+                body.ciam_base_url, allow_private_intranet=not is_prod
+            ).rstrip("/")
+        except ValueError as url_err:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(url_err))
     if body.ciam_client_id is not None:
         updates["ciam_client_id"] = body.ciam_client_id.strip()
     if body.ciam_client_secret is not None:
@@ -813,7 +853,13 @@ async def update_ciam_sso_settings(
     if body.ciam_break_glass_active is not None:
         updates["ciam_break_glass_active"] = "true" if body.ciam_break_glass_active else "false"
     if body.ciam_ad_gateway_url is not None:
-        updates["ciam_ad_gateway_url"] = body.ciam_ad_gateway_url.strip()
+        raw_gw = body.ciam_ad_gateway_url.strip()
+        if raw_gw:
+            try:
+                raw_gw = validate_outbound_url(raw_gw, allow_private_intranet=True)
+            except ValueError as url_err:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(url_err))
+        updates["ciam_ad_gateway_url"] = raw_gw
     if body.ciam_auto_provision_group is not None:
         updates["ciam_auto_provision_group"] = body.ciam_auto_provision_group.strip()
     if body.ciam_session_ttl_minutes is not None:
@@ -907,6 +953,12 @@ async def test_ciam_connection_endpoint(
     if not base_url:
         cfg = await get_ciam_settings(db)
         base_url = cfg.get("ciam_base_url", "https://ciam.windowasia.com")
+
+    is_prod = get_settings().APP_ENV.strip().lower() == "production"
+    try:
+        base_url = validate_outbound_url(base_url, allow_private_intranet=not is_prod)
+    except ValueError as url_err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(url_err))
 
     result = test_ciam_connection_sync(base_url)
     return result

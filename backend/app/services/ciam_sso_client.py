@@ -16,6 +16,8 @@ import urllib.parse
 from jose import jwt, jwk
 from jose.utils import base64url_decode
 
+from app.utils.url_guard import build_no_redirect_opener
+
 logger = logging.getLogger("ciam.spoke_sdk")
 
 
@@ -101,7 +103,7 @@ class CiamSsoClient:
             return resp.json()
 
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as response:
+        with build_no_redirect_opener().open(req, timeout=self.timeout) as response:
             return json.loads(response.read().decode("utf-8"))
 
     def _http_post(self, url: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -121,7 +123,7 @@ class CiamSsoClient:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            with build_no_redirect_opener().open(req, timeout=self.timeout) as response:
                 body = response.read().decode("utf-8")
                 return json.loads(body)
         except urllib.error.HTTPError as e:
@@ -237,7 +239,7 @@ class CiamSsoClient:
         discovery_url = f"{self.ciam_base_url}/.well-known/openid-configuration"
         try:
             req = urllib.request.Request(discovery_url, headers={"Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=1.5) as response:
+            with build_no_redirect_opener().open(req, timeout=1.5) as response:
                 return response.status == 200
         except Exception:
             return False
@@ -259,7 +261,7 @@ class CiamSsoClient:
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            with build_no_redirect_opener().open(req, timeout=self.timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
         except Exception as e:
             logger.error("AD Gateway break-glass failover error: %s", e)

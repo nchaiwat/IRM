@@ -2,8 +2,8 @@
 Item Master Router — CRUD, Accept New Record, Lead Time / Notify Alert Management, and Fail-Safe Auto-Seeding.
 """
 
-from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,9 +20,13 @@ router = APIRouter(prefix="/api/items", tags=["Item Master"])
 async def list_items(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(require_permission("/items", "view"))],
+    limit: Optional[int] = Query(None, ge=1, le=5000, description="Optional max records cap"),
+    offset: int = Query(0, ge=0, description="Optional pagination offset"),
 ):
     """List all item masters."""
-    stmt = select(ItemMaster).order_by(ItemMaster.item_code.asc())
+    stmt = select(ItemMaster).order_by(ItemMaster.item_code.asc()).offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
     result = await db.execute(stmt)
     return result.scalars().all()
 

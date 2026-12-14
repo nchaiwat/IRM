@@ -31,7 +31,9 @@ from app.services.ciam_config_service import get_ciam_settings
 from app.services.log_service import record_transaction_log
 from app.services.session_activity_service import check_and_slide_session, revoke_user_sessions, touch_session_activity
 from app.utils.bot_defense import (
+    auth_aux_rate_limiter,
     create_login_challenge,
+    enforce_rate_limit,
     extract_client_ip,
     spoke_rate_limiter,
     verify_login_challenge,
@@ -448,9 +450,11 @@ async def login(
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh_token(
     request: RefreshTokenRequest,
+    http_request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Generate new access token using valid refresh token."""
+    enforce_rate_limit(auth_aux_rate_limiter, extract_client_ip(http_request))
     payload = decode_token(request.refresh_token)
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(

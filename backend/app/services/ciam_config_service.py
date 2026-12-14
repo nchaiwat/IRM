@@ -14,12 +14,14 @@ from typing import Any, Dict, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.system_setting import SystemSetting
 from app.services.ciam_sso_client import CiamSsoClient
+from app.utils.url_guard import build_no_redirect_opener, validate_outbound_url
 
 logger = logging.getLogger("ciam.config_service")
 
-CIAM_FRAMEWORK_VERSION = "2.17.0"
+CIAM_FRAMEWORK_VERSION = "2.18.0"
 
 # In-memory dynamic cache
 _CACHED_CIAM_SETTINGS: Optional[Dict[str, Any]] = None
@@ -116,8 +118,10 @@ def test_ciam_connection_sync(base_url: str) -> Dict[str, Any]:
     Test connectivity from spoke server to Central IAM Discovery & JWKS endpoint.
     Returns latency, issuer info, and JWKS key summary with 3-second timeout.
     """
-    clean_url = base_url.rstrip("/")
+    is_prod = get_settings().APP_ENV.strip().lower() == "production"
+    clean_url = validate_outbound_url(base_url, allow_private_intranet=not is_prod).rstrip("/")
     discovery_url = f"{clean_url}/.well-known/openid-configuration"
+    opener = build_no_redirect_opener()
 
     start_time = time.perf_counter()
     try:
@@ -125,7 +129,7 @@ def test_ciam_connection_sync(base_url: str) -> Dict[str, Any]:
             discovery_url,
             headers={"Accept": "application/json", "User-Agent": "IRM-Spoke-Client/2.0"},
         )
-        with urllib.request.urlopen(req, timeout=3.0) as resp:
+        with opener.open(req, timeout=3.0) as resp:
             elapsed_ms = int((time.perf_counter() - start_time) * 1000)
             if resp.status != 200:
                 return {
@@ -136,7 +140,10 @@ def test_ciam_connection_sync(base_url: str) -> Dict[str, Any]:
             discovery_data = json.loads(resp.read().decode("utf-8"))
 
         issuer = discovery_data.get("issuer", clean_url)
-        jwks_uri = discovery_data.get("jwks_uri", f"{clean_url}/.well-known/jwks.json")
+        jwks_uri = validate_outbound_url(
+            discovery_data.get("jwks_uri", f"{clean_url}/.well-known/jwks.json"),
+            allow_private_intranet=not is_prod,
+        )
 
         # Test JWKS endpoint
         keys_found = 0
@@ -146,7 +153,7 @@ def test_ciam_connection_sync(base_url: str) -> Dict[str, Any]:
                 jwks_uri,
                 headers={"Accept": "application/json", "User-Agent": "IRM-Spoke-Client/2.0"},
             )
-            with urllib.request.urlopen(jwks_req, timeout=3.0) as jwks_resp:
+            with opener.open(jwks_req, timeout=3.0) as jwks_resp:
                 if jwks_resp.status == 200:
                     jwks_data = json.loads(jwks_resp.read().decode("utf-8"))
                     keys = jwks_data.get("keys", [])

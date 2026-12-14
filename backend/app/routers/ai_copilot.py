@@ -31,6 +31,8 @@ from app.services.ai_copilot_service import (
     test_ai_provider_connection,
 )
 from app.services.log_service import record_transaction_log
+from app.utils.bot_defense import ai_chat_rate_limiter, enforce_rate_limit
+from app.utils.url_guard import validate_outbound_url
 
 router = APIRouter(prefix="/api", tags=["AI Copilot"])
 
@@ -125,7 +127,13 @@ async def update_ai_settings_endpoint(
     if body.ai_model is not None:
         updates["ai_model"] = body.ai_model.strip()
     if body.ai_base_url is not None:
-        updates["ai_base_url"] = body.ai_base_url.strip()
+        raw_base = body.ai_base_url.strip()
+        if raw_base:
+            try:
+                raw_base = validate_outbound_url(raw_base, allow_private_intranet=True)
+            except ValueError as url_err:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(url_err))
+        updates["ai_base_url"] = raw_base
     if body.ai_system_prompt is not None:
         updates["ai_system_prompt"] = body.ai_system_prompt.strip() or DEFAULT_SYSTEM_PROMPT
     if body.ai_allow_mcp_tools is not None:
@@ -211,6 +219,11 @@ async def test_ai_connection_endpoint(
     provider = (body.ai_provider if (body and body.ai_provider) else cfg["ai_provider"]).strip().lower()
     model = (body.ai_model if (body and body.ai_model) else cfg["ai_model"]).strip()
     base_url = (body.ai_base_url if (body and body.ai_base_url is not None) else cfg["ai_base_url"]).strip()
+    if base_url:
+        try:
+            base_url = validate_outbound_url(base_url, allow_private_intranet=True)
+        except ValueError as url_err:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(url_err))
 
     api_key = cfg["ai_api_key"]
     if body and body.ai_api_key:
@@ -240,6 +253,7 @@ async def chat_with_copilot_endpoint(
     3. Executes Read-Only Analytical Tools scoped strictly by `current_user` RBAC & Item Groups.
     4. Scrubs secrets via DLP Scrubber and calls LLM with ZERO_TRAINING_PRIVACY_HEADERS.
     """
+    enforce_rate_limit(ai_chat_rate_limiter, f"ai_chat:{current_user.username}", "คำขอใช้งาน AI Copilot ถี่เกินกำหนด")
     cfg = await get_ai_copilot_settings(db)
     if not cfg["ai_copilot_enabled"]:
         return {
