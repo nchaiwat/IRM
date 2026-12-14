@@ -1,16 +1,16 @@
 # 📌 IRM System — HANDOFF & PROGRESS LOG
 
-> **วันที่บันทึก:** 14 ธันวาคม 2026 (13:30 น.)  
-> **สถานะโครงการ:** Ready for Deploy at Central IAM Specification v2.18.0 (`https://irm.windowasia.com`)  
+> **วันที่บันทึก:** 14 ธันวาคม 2026 (14:00 น.)  
+> **สถานะโครงการ:** Live & Verified at Central IAM Specification v2.18.0 (`https://irm.windowasia.com`)  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
-> **Latest Code Commit:** *(pending commit)*  
+> **Latest Code Commit:** `b43e90d` (`feat(security): implement Enterprise CIAM v2.18.0 OWASP API Security Top 10 compliance`)  
 > **VPS Hostinger Path:** `/var/www/Irm`  
 
 ---
 
 ## 🎯 1. ภาพรวมระบบ (System Overview)
 
-ระบบ **IRM (Incoming Raw Material Management System)** ของบริษัท วินโดว์ เอเชีย จำกัด (มหาชน) ทำหน้าที่เชื่อมโยงข้อมูล PO วัตถุดิบ 7 กลุ่มหลักจาก **SAP Business One** ส่งต่อให้ Supplier ระบุวันส่งมอบผ่าน **Cryptographic Portal**, วางแผนนัดหมายลง **ปฏิทินส่งของ (Calendar)**, พิมพ์ใบตรวจรับสินค้าจริง (**Receiving Checklist**), แจ้งเตือนยอดวัตถุดิบเข้าประจำวันรายบุคคลผ่าน **Telegram Direct Message (DM)**, ส่งอีเมลสรุปงานและไฟล์แนบ Excel 2 Sheet ให้ทีมจัดซื้อ (**PU Reminder Email**), ส่งต่อข้อมูลให้ระบบ **QMS**, รองรับการยืนยันตัวตนระดับองค์กรผ่าน **Central IAM (OAuth2 / OIDC SSO)** พร้อม Break-Glass Mode, ระบบ **In-App AI Copilot & Read-Only MCP Tools (Enterprise Standard v2.8.0)** และมาตรฐานความปลอดภัยล่าสุดตาม **Central IAM Specification v2.17.0** (Coordinated Cross-App Idle Timeout & `prompt=login`, Clock-Skew-Proof HMAC Bot Defense, Docs-as-Code Admin System Blueprint, Mandatory Transaction IP Logging, Framework Version `2.17.0` Handshake, Local Account Provisioning, Least Privilege, 90-Day Local Password Policy และ RFC 9700 Seamless Launchpad)
+ระบบ **IRM (Incoming Raw Material Management System)** ของบริษัท วินโดว์ เอเชีย จำกัด (มหาชน) ทำหน้าที่เชื่อมโยงข้อมูล PO วัตถุดิบ 7 กลุ่มหลักจาก **SAP Business One** ส่งต่อให้ Supplier ระบุวันส่งมอบผ่าน **Cryptographic Portal**, วางแผนนัดหมายลง **ปฏิทินส่งของ (Calendar)**, พิมพ์ใบตรวจรับสินค้าจริง (**Receiving Checklist**), แจ้งเตือนยอดวัตถุดิบเข้าประจำวันรายบุคคลผ่าน **Telegram Direct Message (DM)**, ส่งอีเมลสรุปงานและไฟล์แนบ Excel 2 Sheet ให้ทีมจัดซื้อ (**PU Reminder Email**), ส่งต่อข้อมูลให้ระบบ **QMS**, รองรับการยืนยันตัวตนระดับองค์กรผ่าน **Central IAM (OAuth2 / OIDC SSO)** พร้อม Break-Glass Mode, ระบบ **In-App AI Copilot & Read-Only MCP Tools (Enterprise Standard v2.8.0)** และมาตรฐานความปลอดภัยล่าสุดตาม **Central IAM Specification v2.18.0** (OWASP API Security Top 10 - 2023 & ThaiCERT Hardening, Framework Version `2.18.0` Handshake, Coordinated Cross-App Idle Timeout & `prompt=login`, Clock-Skew-Proof HMAC Bot Defense, Docs-as-Code Admin System Blueprint, Mandatory Transaction IP Logging, Local Account Provisioning, Least Privilege, 90-Day Local Password Policy และ RFC 9700 Seamless Launchpad)
 
 ---
 
@@ -131,14 +131,17 @@
 
 ---
 
-## 📁 4. ไฟล์สำคัญที่ได้รับการปรับปรุงล่าสุด (Key Modified Files — v2.16.0 – v2.17.0 & Core)
+## 📁 4. ไฟล์สำคัญที่ได้รับการปรับปรุงล่าสุด (Key Modified Files — v2.18.0 & Core)
 
 | ไฟล์ที่แก้ไข / เพิ่มใหม่ | วัตถุประสงค์และการเปลี่ยนแปลงสำคัญ |
 | :--- | :--- |
-| [`backend/app/services/ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py) | กำหนด `CIAM_FRAMEWORK_VERSION = "2.17.0"` และโหลด/แคชค่า `ciam_*` จาก `system_settings` (Zero `.env`) |
-| [`backend/app/services/ciam_sso_client.py`](file:///d:/Python/IRM/backend/app/services/ciam_sso_client.py) | รองรับ `prompt` / `reason` ใน `get_authorize_url()` และบังคับตรวจ `issuer` (`verify_iss: True`) ใน `verify_id_token()` |
+| [`backend/app/services/ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py) | กำหนด `CIAM_FRAMEWORK_VERSION = "2.18.0"`, โหลด/แคชค่า `ciam_*` จาก `system_settings` (Zero `.env`), และตรวจ SSRF + No-Redirect ใน `test_ciam_connection_sync` |
+| [`backend/app/utils/url_guard.py`](file:///d:/Python/IRM/backend/app/utils/url_guard.py) | OWASP API7/API10 SSRF Guard (`validate_outbound_url`, `NoRedirectHandler`, `build_no_redirect_opener`) บล็อก Cloud Metadata / Link-Local และ Embedded Credentials |
+| [`nginx/nginx.conf`](file:///d:/Python/IRM/nginx/nginx.conf) | บล็อก `/docs`, `/redoc`, `/openapi.json` (`404`), ตั้ง `client_max_body_size 10m`, และใส่ Security Headers (`nosniff`, `DENY`, `Referrer-Policy`) |
+| [`frontend/src/components/common/TelegramSyncModal.tsx`](file:///d:/Python/IRM/frontend/src/components/common/TelegramSyncModal.tsx) | เปลี่ยนการ Poll สถานะผูก Telegram เป็น `POST /api/users/telegram-bind-status` ส่ง Token ใน Body แทน URL Query String |
+| [`backend/app/services/ciam_sso_client.py`](file:///d:/Python/IRM/backend/app/services/ciam_sso_client.py) | รองรับ `prompt` / `reason` ใน `get_authorize_url()`, บังคับตรวจ `issuer` (`verify_iss: True`), และใช้ `build_no_redirect_opener()` |
 | [`backend/app/routers/system_blueprint.py`](file:///d:/Python/IRM/backend/app/routers/system_blueprint.py) | Admin/Auditor-only API `GET /api/v1/system/blueprint` และ `/export` อ่าน `docs/blueprint/*.md` พร้อมบันทึก Audit Log |
-| [`backend/app/utils/bot_defense.py`](file:///d:/Python/IRM/backend/app/utils/bot_defense.py) | 3-Layer Bot Defense: Sliding-Window IP Rate Limiter + `create_login_challenge` / `verify_login_challenge` (HMAC-SHA256) |
+| [`backend/app/utils/bot_defense.py`](file:///d:/Python/IRM/backend/app/utils/bot_defense.py) | 3-Layer Bot Defense + Scoped Rate Limiters (`auth_aux`, `ai_chat`, `notification`, `portal`) และ `enforce_rate_limit` |
 | [`backend/app/services/session_activity_service.py`](file:///d:/Python/IRM/backend/app/services/session_activity_service.py) | ติดตาม `last_activity_at` และ `revoked_at` ใน Redis (พร้อม In-Memory Fallback) สำหรับ Idle Timeout & Instant Revocation |
 | [`backend/app/utils/request_context.py`](file:///d:/Python/IRM/backend/app/utils/request_context.py) | ContextVar สกัด Client IP ตัวแรก (`X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP`) ต่อ HTTP Request |
 | [`backend/app/migrations/add_ciam_v215_schema.py`](file:///d:/Python/IRM/backend/app/migrations/add_ciam_v215_schema.py) | Migration เพิ่ม `transaction_logs.ip_address` (`NOT NULL`), Index `idx_trans_logs_ip`, และ Seed `ciam_idle_*` |
@@ -185,15 +188,16 @@ docker compose -f docker-compose.yml logs irm-backend --tail 25
 ## 📌 6. Checkpoint สำหรับการเริ่มงานในครั้งหน้า (Next Session)
 
 * **สถานะความพร้อมของโค้ดและ Production:**
-  * Latest Code Commit: `bdef2a7` (`feat(ciam): implement Enterprise CIAM Integration v2.16.0-v2.17.0 compliance`) ถูก Push ขึ้น GitHub `main` และ Deploy ขึ้น Production VPS (`https://irm.windowasia.com`) แล้ว
-  * **Live Production Verification (11/12/2026):**
-    * `GET https://irm.windowasia.com/api/auth/sso/config` ตอบกลับ `HTTP 200` พร้อม Header `X-CIAM-Framework-Version: 2.17.0` และ `"framework_version": "2.17.0"`
-    * `GET https://irm.windowasia.com/api/v1/auth/login-challenge` ตอบกลับ `HTTP 200`
+  * Latest Code Commit: `b43e90d` (`feat(security): implement Enterprise CIAM v2.18.0 OWASP API Security Top 10 compliance`) ถูก Push ขึ้น GitHub `main` และ Deploy ขึ้น Production VPS (`https://irm.windowasia.com`) แล้ว
+  * **Live Production Verification (14/12/2026):**
+    * `GET https://irm.windowasia.com/api/auth/sso/config` ตอบกลับ `HTTP/2 200` พร้อม Header `x-ciam-framework-version: 2.18.0`, `"framework_version": "2.18.0"`, และ OWASP Security Headers (`x-content-type-options: nosniff`, `x-frame-options: DENY`, `referrer-policy: strict-origin-when-cross-origin`, `permissions-policy`)
+    * `GET https://irm.windowasia.com/docs` ตอบกลับ `HTTP/2 404` (ปิด Swagger/OpenAPI บน Production สำเร็จ)
   * **Local Verification:**
-    * Backend: `python -m py_compile` และ `ast.parse` ผ่านสมบูรณ์ครบ `67` ไฟล์ใน `backend/app`
+    * Backend: `python -m py_compile` และ `ast.parse` ผ่านสมบูรณ์ครบ `68/68` ไฟล์ใน `backend/app` พร้อมผ่านการตรวจสอบ `url_guard.validate_outbound_url` และ `CIAM_FRAMEWORK_VERSION == '2.18.0'`
     * Zero-Secrets Check บน `docs/blueprint/*.md` ผ่านเรียบร้อย (ไม่พบ Secret/Password/Token จริง)
-    * Frontend: `npm run build` สำเร็จครบ `21/21` Static Pages (รวม `/admin/settings/blueprint`)
+    * Frontend: `npm run build` สำเร็จครบ `21/21` Static Pages (0 errors)
 * **UI Smoke Checks ที่แนะนำให้ตรวจสอบเพิ่มเติมบน Browser:**
-  1. กด **Ping / ซิงก์** ที่การ์ด IRM บน Central IAM เพื่อยืนยัน Badge เวอร์ชันเปลี่ยนเป็น `v2.17.0` สีเขียว
-  2. ทดสอบ Coordinated Idle Timeout Redirect (`/api/v1/oauth/logout?full_logout=1&reason=idle_timeout`) และการบังคับกรอกรหัสผ่านใหม่ด้วย `prompt=login&reason=idle_timeout`
-  3. ทดสอบหน้า `/admin/settings/blueprint` ด้วยบัญชี Admin (ตรวจ Mermaid SVG + Export `.md`) และบัญชีทั่วไป (ต้องได้ `403 Forbidden`)
+  1. กด **Ping / ซิงก์** ที่การ์ด IRM บน Central IAM (`/applications`) เพื่อยืนยัน Badge เวอร์ชันเปลี่ยนเป็น `v2.18.0` สีเขียว
+  2. ตรวจสอบหน้า `/admin/settings` ว่า `management_api_key`, `qms_api_key`, และ `sap_ingest_token` ยังแสดง/Copy ได้ปกติ ส่วนรหัสผ่าน (`smtp_password`, `sap_password`, `ad_secret_key`, `telegram_bot_token`, `ciam_client_secret`, `ai_api_key`) ถูก Mask และปุ่ม Test Email / Test AD ยังทำงานได้ปกติ
+  3. ทดสอบผูก Telegram QR Code (`TelegramSyncModal`) เพื่อยืนยันการ Poll ผ่าน `POST /api/users/telegram-bind-status`
+  4. ทดสอบเรียก `/api/groups` หรือ `/api/operation` (write endpoints) ด้วยบัญชี `Viewer` ต้องได้ `403 Forbidden`
