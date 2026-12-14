@@ -115,7 +115,7 @@ erDiagram
 | `POST` | `/api/auth/logout` | Public / Bearer JWT (revokes session) | `ACTIVE` |
 | `GET` | `/api/auth/me` | Bearer JWT (`get_current_user`) | `ACTIVE` |
 | `POST` | `/api/auth/local/change-password` | Bearer JWT (`get_current_user`) | `ACTIVE` |
-| `GET` | `/api/auth/sso/config` | Public (returns `framework_version: 2.18.0`) | `ACTIVE` |
+| `GET` | `/api/auth/sso/config` | Public (returns `framework_version: 2.19.0`) | `ACTIVE` |
 | `POST` | `/api/auth/sso/authorize-url` | Public + `auth_aux_rate_limiter` | `ACTIVE` |
 | `POST` | `/api/auth/sso/callback` | Public + `spoke_rate_limiter` + OIDC RS256 | `ACTIVE` |
 | `POST` | `/api/auth/sso/break-glass-toggle` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |

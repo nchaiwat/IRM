@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import { REAUTH_REASON_KEY } from '@/lib/idle-logout';
+import { PENDING_LAUNCH_ORIGIN_KEY, REAUTH_REASON_KEY } from '@/lib/idle-logout';
 import { ShieldCheck, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export default function AuthStartPage() {
@@ -19,6 +19,11 @@ export default function AuthStartPage() {
       try {
         const redirectUri = window.location.origin + '/auth/callback';
         const params = new URLSearchParams(window.location.search);
+        const launchParam = params.get('launch');
+        sessionStorage.setItem(
+          PENDING_LAUNCH_ORIGIN_KEY,
+          launchParam === 'portal' ? 'portal' : 'direct'
+        );
         const queryReason = params.get('reason');
         const queryPrompt = params.get('prompt');
         const storedReason = sessionStorage.getItem(REAUTH_REASON_KEY);

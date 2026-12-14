@@ -27,7 +27,7 @@
 
 | Module | Key Functions / Classes | Purpose |
 | :--- | :--- | :--- |
-| `ciam_config_service.py` | `CIAM_FRAMEWORK_VERSION` (`2.18.0`), `get_ciam_settings`, `invalidate_ciam_cache`, `test_ciam_connection_sync` | Dynamic CIAM config cache from `system_settings` (Zero `.env`) + SSRF-guarded discovery/JWKS check |
+| `ciam_config_service.py` | `CIAM_FRAMEWORK_VERSION` (`2.19.0`), `get_ciam_settings`, `invalidate_ciam_cache`, `test_ciam_connection_sync` | Dynamic CIAM config cache from `system_settings` (Zero `.env`) + SSRF-guarded discovery/JWKS check |
 | `ciam_sso_client.py` | `CiamSsoClient` (`generate_pkce`, `get_authorize_url`, `exchange_code_for_tokens`, `verify_id_token`) | OIDC PKCE client + JWKS RS256 verification (`iss`, `aud`, `exp`) with `NoRedirectHandler` |
 | `session_activity_service.py` | `touch_session_activity`, `revoke_user_sessions`, `check_and_slide_session` | Redis + memory fallback sliding idle timeout & instant revocation |
 | `log_service.py` | `record_transaction_log`, `_resolve_log_ip` | Mandatory `ip_address` audit logging (client IP or `127.0.0.1 (SYSTEM)`) |

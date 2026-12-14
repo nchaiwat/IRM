@@ -24,7 +24,8 @@ export const Header: React.FC<HeaderProps> = ({
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const provider = localStorage.getItem('irm_auth_provider');
-      setIsSsoUser(provider === 'sso');
+      const launchOrigin = localStorage.getItem('irm_launch_origin');
+      setIsSsoUser(provider === 'sso' && launchOrigin === 'portal');
       const cachedPortal = localStorage.getItem('irm_ciam_portal_url');
       if (cachedPortal) {
         setPortalUrl(cachedPortal);

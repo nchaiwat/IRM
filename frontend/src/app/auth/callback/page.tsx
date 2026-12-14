@@ -4,7 +4,11 @@ import React, { useEffect, useState, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { REAUTH_REASON_KEY } from '@/lib/idle-logout';
+import {
+  LAUNCH_ORIGIN_KEY,
+  PENDING_LAUNCH_ORIGIN_KEY,
+  REAUTH_REASON_KEY,
+} from '@/lib/idle-logout';
 import { ShieldCheck, AlertTriangle, RefreshCw, CheckCircle2 } from 'lucide-react';
 
 function CallbackContent() {
@@ -57,17 +61,28 @@ function CallbackContent() {
           }
         );
 
+        const pendingLaunchOrigin = sessionStorage.getItem(PENDING_LAUNCH_ORIGIN_KEY);
+        const launchParam = searchParams.get('launch');
+        const launchOrigin =
+          pendingLaunchOrigin === 'portal' ||
+          launchParam === 'portal' ||
+          (state && state.startsWith('ciam_launch_'))
+            ? 'portal'
+            : 'direct';
+
         // Clean up session storage
         sessionStorage.removeItem('sso_code_verifier');
         sessionStorage.removeItem('sso_state');
+        sessionStorage.removeItem(PENDING_LAUNCH_ORIGIN_KEY);
         sessionStorage.removeItem(REAUTH_REASON_KEY);
 
         setSuccess(true);
         setStatusText('ยืนยันตัวตนสำเร็จ! กำลังเข้าสู่ระบบ IRM...');
 
-        // Record SSO auth provider in browser storage
+        // Record SSO auth provider and entry origin in browser storage
         if (typeof window !== 'undefined') {
           localStorage.setItem('irm_auth_provider', 'sso');
+          localStorage.setItem(LAUNCH_ORIGIN_KEY, launchOrigin);
         }
 
         // Perform login in auth context

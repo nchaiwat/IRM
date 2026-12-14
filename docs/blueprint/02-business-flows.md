@@ -34,10 +34,12 @@ sequenceDiagram
     participant CIAM as Central IAM (OIDC IdP)
 
     alt Portal Launch (RFC 9700)
-        CIAM->>FE: Navigate /auth/start
+        CIAM->>FE: Navigate /auth/start?launch=portal
+        FE->>FE: บันทึก pending_launch_origin=portal
         FE->>BE: POST /api/auth/sso/authorize-url (PKCE S256 + state)
     else Login Page SSO Button
         Browser->>FE: Click Window Asia SSO
+        FE->>FE: บันทึก pending_launch_origin=direct
         Note over FE: If ?reason=idle_timeout -> attach prompt=login & reason=idle_timeout
         FE->>BE: POST /api/auth/sso/authorize-url
     end
@@ -50,12 +52,26 @@ sequenceDiagram
     BE->>BE: Verify RS256, iss, aud, exp + Check User.is_active + Auto-provision Least Privilege
     BE->>Redis: touch_session_activity(username, clear_revocation=True)
     BE-->>FE: Spoke JWT access_token & refresh_token
+    FE->>FE: บันทึก irm_auth_provider='sso' + irm_launch_origin=('portal'|'direct')
+
+    Note over FE,BE: Manual Logout (Entry-Origin-Aware v2.19.0)
+    alt Local Login (irm_auth_provider='local')
+        FE->>FE: ล้าง Token แล้ว Redirect ตรงไป /login (ห้ามไป CIAM)
+    else Direct SSO (irm_launch_origin='direct')
+        FE->>CIAM: GET /api/v1/oauth/logout?full_logout=1&post_logout_redirect_uri=.../login
+    else Portal Launch (irm_launch_origin='portal')
+        FE->>CIAM: GET /api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=.../login
+    end
 
     Note over FE,BE: Idle Timeout Enforcement (Dual-Timer: TTL + Inactivity)
     FE->>BE: POST /api/auth/logout?reason=idle_timeout
     BE->>Redis: revoke_user_sessions(username) + Log TO-01
-    FE->>CIAM: GET /api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=...
-    CIAM-->>FE: Redirect /login?reason=idle_timeout
+    alt irm_auth_provider='sso'
+        FE->>CIAM: GET /api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=...
+        CIAM-->>FE: Redirect /login?reason=idle_timeout
+    else irm_auth_provider='local'
+        FE->>FE: Redirect ตรงไป /login?reason=idle_timeout
+    end
 ```
 
 ## 3. Direct Login with 3-Layer In-App Bot Defense (v2.16.0)

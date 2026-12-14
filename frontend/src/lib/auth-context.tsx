@@ -4,7 +4,11 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from './api';
 import { UserMe } from '@/types';
-import { CIAM_BASE_URL_STORAGE_KEY, REAUTH_REASON_KEY } from './idle-logout';
+import {
+  CIAM_BASE_URL_STORAGE_KEY,
+  LAUNCH_ORIGIN_KEY,
+  REAUTH_REASON_KEY,
+} from './idle-logout';
 
 interface AuthContextType {
   user: UserMe | null;
@@ -121,10 +125,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const logout = () => {
     const authProvider = typeof window !== 'undefined' ? localStorage.getItem('irm_auth_provider') : null;
+    const launchOrigin = typeof window !== 'undefined' ? localStorage.getItem(LAUNCH_ORIGIN_KEY) : null;
     const token = typeof window !== 'undefined' ? localStorage.getItem('irm_access_token') : null;
-    const portalUrl =
-      (typeof window !== 'undefined' && localStorage.getItem('irm_ciam_portal_url')) ||
-      'https://ciam.windowasia.com/portal';
+    const ciamBaseUrl =
+      (typeof window !== 'undefined' && localStorage.getItem(CIAM_BASE_URL_STORAGE_KEY)) || '';
 
     if (token && typeof window !== 'undefined') {
       fetch('/api/auth/logout', {
@@ -138,12 +142,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.removeItem('irm_access_token');
       localStorage.removeItem('irm_refresh_token');
       localStorage.removeItem('irm_auth_provider');
+      localStorage.removeItem(LAUNCH_ORIGIN_KEY);
       localStorage.removeItem('irm_last_activity_at');
     }
     setUser(null);
 
-    if (authProvider === 'sso') {
-      window.location.href = portalUrl;
+    if (authProvider === 'sso' && ciamBaseUrl && typeof window !== 'undefined') {
+      const cleanBase = ciamBaseUrl.replace(/\/+$/, '');
+      const spokeLoginUrl = `${window.location.origin}/login`;
+      if (launchOrigin === 'portal') {
+        window.location.href = `${cleanBase}/api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+      } else {
+        window.location.href = `${cleanBase}/api/v1/oauth/logout?full_logout=1&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+      }
     } else {
       router.push('/login');
     }

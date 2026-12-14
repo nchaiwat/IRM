@@ -21,7 +21,7 @@ from app.utils.url_guard import build_no_redirect_opener, validate_outbound_url
 
 logger = logging.getLogger("ciam.config_service")
 
-CIAM_FRAMEWORK_VERSION = "2.18.0"
+CIAM_FRAMEWORK_VERSION = "2.19.0"
 
 # In-memory dynamic cache
 _CACHED_CIAM_SETTINGS: Optional[Dict[str, Any]] = None

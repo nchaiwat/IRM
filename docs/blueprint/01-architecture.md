@@ -2,7 +2,7 @@
 
 > **Application:** IRM (Incoming Raw Material Management System)  
 > **Organization:** Window Asia Public Company Limited  
-> **Integration Mode:** Mode A (Cloud Two-Way) · **CIAM Framework:** `v2.18.0` (OWASP API Security Top 10 - 2023)
+> **Integration Mode:** Mode A (Cloud Two-Way) · **CIAM Framework:** `v2.19.0` (Entry-Origin-Aware Logout & OWASP API Security Top 10 - 2023)
 
 ## 1. Tech Stack & Runtime Services
 

@@ -3,7 +3,12 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { CIAM_BASE_URL_STORAGE_KEY, REAUTH_REASON_KEY } from '@/lib/idle-logout';
+import {
+  CIAM_BASE_URL_STORAGE_KEY,
+  LAUNCH_ORIGIN_KEY,
+  PENDING_LAUNCH_ORIGIN_KEY,
+  REAUTH_REASON_KEY,
+} from '@/lib/idle-logout';
 import { Lock, User, AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck, Sparkles, AlertTriangle } from 'lucide-react';
 
 export default function LoginPage() {
@@ -97,9 +102,10 @@ export default function LoginPage() {
         ...(requireReauth ? { prompt: 'login', reason: 'idle_timeout' } : {}),
       });
       if (res.data?.authorize_url) {
-        // Store PKCE code_verifier and state in session storage
+        // Store PKCE code_verifier, state, and direct entry origin in session storage
         sessionStorage.setItem('sso_code_verifier', res.data.code_verifier);
         sessionStorage.setItem('sso_state', res.data.state);
+        sessionStorage.setItem(PENDING_LAUNCH_ORIGIN_KEY, 'direct');
         // Redirect browser to Central IAM Authorize Portal
         window.location.href = res.data.authorize_url;
       } else {
@@ -149,8 +155,9 @@ export default function LoginPage() {
         localStorage.setItem('irm_remember_me', 'false');
       }
 
-      // Record local auth provider in browser storage
+      // Record local auth provider and direct entry origin in browser storage
       localStorage.setItem('irm_auth_provider', 'local');
+      localStorage.setItem(LAUNCH_ORIGIN_KEY, 'direct');
 
       await login(res.data.access_token, res.data.refresh_token);
     } catch (err: any) {
