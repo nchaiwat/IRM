@@ -1,16 +1,17 @@
 # 📌 IRM System — HANDOFF & PROGRESS LOG
 
-> **วันที่บันทึก:** 23 ธันวาคม 2026 (15:15 น.)  
+> **วันที่บันทึก:** 23 ธันวาคม 2026 (20:50 น.)  
 > **สถานะโครงการ:** Ready to Deploy at Central IAM Specification v2.20.0 (`https://irm.windowasia.com`)  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
-> **Previous Code Commit:** `1fb5f0d` (`fix(auth): enforce entry-origin-aware logout and strict local isolation (v2.19.0)`)  
+> **Latest Code Commit:** `e212a13` (`feat(ciam): add CIAM log shipping toggle and test ingest button in System Settings`)  
+> **Related Recent Commits:** `0503a52` (`feat(ciam): implement Enterprise CIAM Framework v2.20.0 compliance`), `1fb5f0d` (`fix(auth): enforce entry-origin-aware logout and strict local isolation (v2.19.0)`)  
 > **VPS Hostinger Path:** `/var/www/Irm`  
 
 ---
 
 ## 🎯 1. ภาพรวมระบบ (System Overview)
 
-ระบบ **IRM (Incoming Raw Material Management System)** ของบริษัท วินโดว์ เอเชีย จำกัด (มหาชน) ทำหน้าที่เชื่อมโยงข้อมูล PO วัตถุดิบ 7 กลุ่มหลักจาก **SAP Business One** ส่งต่อให้ Supplier ระบุวันส่งมอบผ่าน **Cryptographic Portal**, วางแผนนัดหมายลง **ปฏิทินส่งของ (Calendar)**, พิมพ์ใบตรวจรับสินค้าจริง (**Receiving Checklist**), แจ้งเตือนยอดวัตถุดิบเข้าประจำวันรายบุคคลผ่าน **Telegram Direct Message (DM)**, ส่งอีเมลสรุปงานและไฟล์แนบ Excel 2 Sheet ให้ทีมจัดซื้อ (**PU Reminder Email**), ส่งต่อข้อมูลให้ระบบ **QMS**, รองรับการยืนยันตัวตนระดับองค์กรผ่าน **Central IAM (OAuth2 / OIDC SSO)** พร้อม Break-Glass Mode, ระบบ **In-App AI Copilot & Read-Only MCP Tools (Enterprise Standard v2.8.0)** และมาตรฐานความปลอดภัยล่าสุดตาม **Central IAM Specification v2.18.0** (OWASP API Security Top 10 - 2023 & ThaiCERT Hardening, Framework Version `2.18.0` Handshake, Coordinated Cross-App Idle Timeout & `prompt=login`, Clock-Skew-Proof HMAC Bot Defense, Docs-as-Code Admin System Blueprint, Mandatory Transaction IP Logging, Local Account Provisioning, Least Privilege, 90-Day Local Password Policy และ RFC 9700 Seamless Launchpad)
+ระบบ **IRM (Incoming Raw Material Management System)** ของบริษัท วินโดว์ เอเชีย จำกัด (มหาชน) ทำหน้าที่เชื่อมโยงข้อมูล PO วัตถุดิบ 7 กลุ่มหลักจาก **SAP Business One** ส่งต่อให้ Supplier ระบุวันส่งมอบผ่าน **Cryptographic Portal**, วางแผนนัดหมายลง **ปฏิทินส่งของ (Calendar)**, พิมพ์ใบตรวจรับสินค้าจริง (**Receiving Checklist**), แจ้งเตือนยอดวัตถุดิบเข้าประจำวันรายบุคคลผ่าน **Telegram Direct Message (DM)**, ส่งอีเมลสรุปงานและไฟล์แนบ Excel 2 Sheet ให้ทีมจัดซื้อ (**PU Reminder Email**), ส่งต่อข้อมูลให้ระบบ **QMS**, รองรับการยืนยันตัวตนระดับองค์กรผ่าน **Central IAM (OAuth2 / OIDC SSO)** พร้อม Break-Glass Mode, ระบบ **In-App AI Copilot & Read-Only MCP Tools (Enterprise Standard v2.8.0)** และมาตรฐานความปลอดภัยล่าสุดตาม **Central IAM Specification v2.20.0** (Strict Admin-Only Settings Visibility & RBAC, Windows-Aligned Numeric Event IDs & Severity, Centralized Non-Blocking Spoke-to-CIAM Log Ingestion, Expandable Audit Log Explorer & ECS 8.11/CEF Export, Entry-Origin-Aware Logout `v2.19.0`, OWASP API Security Top 10 - 2023 & ThaiCERT Hardening `v2.18.0`, Coordinated Cross-App Idle Timeout & `prompt=login`, Clock-Skew-Proof HMAC Bot Defense, Docs-as-Code Admin System Blueprint, Mandatory Transaction IP Logging, Local Account Provisioning, Least Privilege, 90-Day Local Password Policy และ RFC 9700 Seamless Launchpad)
 
 ---
 
@@ -145,11 +146,17 @@
 
 ---
 
-## 📁 4. ไฟล์สำคัญที่ได้รับการปรับปรุงล่าสุด (Key Modified Files — v2.18.0 & Core)
+## 📁 4. ไฟล์สำคัญที่ได้รับการปรับปรุงล่าสุด (Key Modified Files — v2.20.0 & Core)
 
 | ไฟล์ที่แก้ไข / เพิ่มใหม่ | วัตถุประสงค์และการเปลี่ยนแปลงสำคัญ |
 | :--- | :--- |
-| [`backend/app/services/ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py) | กำหนด `CIAM_FRAMEWORK_VERSION = "2.18.0"`, โหลด/แคชค่า `ciam_*` จาก `system_settings` (Zero `.env`), และตรวจ SSRF + No-Redirect ใน `test_ciam_connection_sync` |
+| [`backend/app/services/ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py) | กำหนด `CIAM_FRAMEWORK_VERSION = "2.20.0"`, โหลด/แคชค่า `ciam_*` รวมถึง `ciam_log_shipping_enabled` จาก `system_settings` (Zero `.env`), และตรวจ SSRF + No-Redirect ใน `test_ciam_connection_sync` |
+| [`backend/app/services/event_taxonomy.py`](file:///d:/Python/IRM/backend/app/services/event_taxonomy.py) | แมป `(category, action, status)` เป็นรหัสตัวเลข Windows Security Event IDs (`4624`–`4740`, `5105`, `5301`, `5601`–`5603`), `severity`, `redact_sensitive_data()` และ `should_ship_to_ciam()` |
+| [`backend/app/services/ciam_log_shipper.py`](file:///d:/Python/IRM/backend/app/services/ciam_log_shipper.py) | ส่ง Security/Audit Logs แบบ Non-blocking Fire-and-Forget (`timeout=2.5s`, `follow_redirects=False`, SSRF-guarded) ไปยัง `POST {ciam_base_url}/api/v1/logs/ingest` พร้อม `test_ciam_log_ingest()` (Event ID `5504`) |
+| [`backend/app/migrations/add_ciam_v220_schema.py`](file:///d:/Python/IRM/backend/app/migrations/add_ciam_v220_schema.py) | Standalone Migration เพิ่ม `transaction_logs.event_id` และ `severity` (`NOT NULL DEFAULT 'INFO'`) พร้อม Index `idx_trans_logs_event_id` และ `idx_trans_logs_severity` |
+| [`backend/app/routers/ai_copilot.py`](file:///d:/Python/IRM/backend/app/routers/ai_copilot.py) | เพิ่ม `GET /api/ai/status` (`{"enabled": bool}`) สำหรับ `SpokeCopilotWidget` และล็อค `/api/settings/ai*` ด้วย `require_strict_admin` |
+| [`backend/app/routers/logs.py`](file:///d:/Python/IRM/backend/app/routers/logs.py) | เพิ่ม Filter `event_id` / `severity` และ `GET /api/logs/export?format=csv\|json\|cef` (วางก่อน `/{log_id}`) ส่งออก CSV, Elastic Common Schema (`ECS 8.11 JSON`) และ `CEF:0` |
+| [`frontend/src/components/common/SpokeCopilotWidget.tsx`](file:///d:/Python/IRM/frontend/src/components/common/SpokeCopilotWidget.tsx) | เปลี่ยนไปเช็คสถานะ Widget ผ่าน `GET /api/ai/status` เพื่อให้ผู้ใช้ทั่วไปใช้งาน AI Copilot ได้โดยไม่แตะ `/api/settings/ai` |
 | [`backend/app/utils/url_guard.py`](file:///d:/Python/IRM/backend/app/utils/url_guard.py) | OWASP API7/API10 SSRF Guard (`validate_outbound_url`, `NoRedirectHandler`, `build_no_redirect_opener`) บล็อก Cloud Metadata / Link-Local และ Embedded Credentials |
 | [`nginx/nginx.conf`](file:///d:/Python/IRM/nginx/nginx.conf) | บล็อก `/docs`, `/redoc`, `/openapi.json` (`404`), ตั้ง `client_max_body_size 10m`, และใส่ Security Headers (`nosniff`, `DENY`, `Referrer-Policy`) |
 | [`frontend/src/components/common/TelegramSyncModal.tsx`](file:///d:/Python/IRM/frontend/src/components/common/TelegramSyncModal.tsx) | เปลี่ยนการ Poll สถานะผูก Telegram เป็น `POST /api/users/telegram-bind-status` ส่ง Token ใน Body แทน URL Query String |
@@ -159,21 +166,21 @@
 | [`backend/app/services/session_activity_service.py`](file:///d:/Python/IRM/backend/app/services/session_activity_service.py) | ติดตาม `last_activity_at` และ `revoked_at` ใน Redis (พร้อม In-Memory Fallback) สำหรับ Idle Timeout & Instant Revocation |
 | [`backend/app/utils/request_context.py`](file:///d:/Python/IRM/backend/app/utils/request_context.py) | ContextVar สกัด Client IP ตัวแรก (`X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP`) ต่อ HTTP Request |
 | [`backend/app/migrations/add_ciam_v215_schema.py`](file:///d:/Python/IRM/backend/app/migrations/add_ciam_v215_schema.py) | Migration เพิ่ม `transaction_logs.ip_address` (`NOT NULL`), Index `idx_trans_logs_ip`, และ Seed `ciam_idle_*` |
-| [`backend/app/models/transaction_log.py`](file:///d:/Python/IRM/backend/app/models/transaction_log.py) | เพิ่มคอลัมน์ `ip_address VARCHAR(50) NOT NULL DEFAULT '127.0.0.1 (SYSTEM)'` และ Index |
-| [`backend/app/services/log_service.py`](file:///d:/Python/IRM/backend/app/services/log_service.py) | บังคับบันทึก `ip_address` ทุก Event (Client IP จริง หรือ `'127.0.0.1 (SYSTEM)'` สำหรับ Cron/Background Job) |
-| [`backend/app/dependencies.py`](file:///d:/Python/IRM/backend/app/dependencies.py) | ตรวจสอบ Idle Timeout & Revocation ใน `get_current_user` (ตอบ 401 + `X-Session-Expired: idle_timeout` + Log `TO-01`) |
-| [`backend/app/routers/central_management.py`](file:///d:/Python/IRM/backend/app/routers/central_management.py) | ส่ง `framework_version: "2.17.0"` + Header `X-CIAM-Framework-Version`, Fallback `/api/directory/accounts`, Local Password Provisioning, Least Privilege Group Fallback, และ Session Revoke เมื่อ Offboard |
-| [`backend/app/routers/auth.py`](file:///d:/Python/IRM/backend/app/routers/auth.py) | `GET /api/v1/auth/login-challenge`, HMAC Timing Guard, `BG-02` (`fallback_ad_login`), JWT TTL `ciam_session_ttl_minutes`, `/heartbeat`, `/logout`, และ 90-Day Password Rotation |
-| [`backend/app/routers/sso.py`](file:///d:/Python/IRM/backend/app/routers/sso.py) | ส่ง `framework_version: "2.17.0"`, รองรับ `prompt`/`reason`, `spoke_rate_limiter` บน `/callback`, Case-insensitive Resolution, Admin Guard + Telegram Alert บน `/break-glass-toggle` |
-| [`backend/app/routers/settings.py`](file:///d:/Python/IRM/backend/app/routers/settings.py) | Mask Encrypted/Secret Keys ใน `GET /api/settings` และป้องกันเขียนทับค่า Mask ใน `PUT`, จัดการ `ciam_idle_*` และ Mask Secret ใน `/ciam-sso` |
+| [`backend/app/models/transaction_log.py`](file:///d:/Python/IRM/backend/app/models/transaction_log.py) | เพิ่มคอลัมน์ `ip_address VARCHAR(50) NOT NULL DEFAULT '127.0.0.1 (SYSTEM)'`, `event_id INTEGER NULL`, `severity VARCHAR(20) NOT NULL DEFAULT 'INFO'` และ Indexes |
+| [`backend/app/services/log_service.py`](file:///d:/Python/IRM/backend/app/services/log_service.py) | บังคับบันทึก `ip_address`, `event_id`, `severity` ทุก Event (Client IP จริง หรือ `'127.0.0.1 (SYSTEM)'`) พร้อมส่งขึ้น Central IAM แบบ Non-blocking |
+| [`backend/app/dependencies.py`](file:///d:/Python/IRM/backend/app/dependencies.py) | เพิ่ม `require_strict_admin` (ล็อค `/admin/settings` เฉพาะ `SUPER_ADMIN`/`ADMIN`), ตรวจ Idle Timeout & Revocation ใน `get_current_user` (`X-Session-Expired: idle_timeout` + Log `TO-01`) |
+| [`backend/app/routers/central_management.py`](file:///d:/Python/IRM/backend/app/routers/central_management.py) | ส่ง `framework_version: "2.20.0"` + Header `X-CIAM-Framework-Version`, Fallback `/api/directory/accounts`, Local Password Provisioning, Least Privilege Group Fallback, Explicit Event ID `4722`/`4725`, และ Session Revoke เมื่อ Offboard |
+| [`backend/app/routers/auth.py`](file:///d:/Python/IRM/backend/app/routers/auth.py) | `GET /api/v1/auth/login-challenge`, HMAC Timing Guard, `BG-02` (`fallback_ad_login`), JWT TTL `ciam_session_ttl_minutes`, `/heartbeat`, `/logout`, 90-Day Password Rotation, และบังคับซ่อน `/admin/settings` ใน `/me` สำหรับ non-Admin |
+| [`backend/app/routers/sso.py`](file:///d:/Python/IRM/backend/app/routers/sso.py) | ส่ง `framework_version: "2.20.0"`, รองรับ `prompt`/`reason`, `spoke_rate_limiter` บน `/callback`, Case-insensitive Resolution, `require_strict_admin` + Telegram Alert บน `/break-glass-toggle` |
+| [`backend/app/routers/settings.py`](file:///d:/Python/IRM/backend/app/routers/settings.py) | ล็อคทุก Endpoint ด้วย `require_strict_admin`, เพิ่ม `ciam_log_shipping_enabled` & `POST /api/settings/ciam-sso/test-log-ingest`, Mask Encrypted/Secret Keys ใน `GET /api/settings`, และบันทึก Audit Log `4719` |
 | [`backend/app/init_db.py`](file:///d:/Python/IRM/backend/app/init_db.py) | DDL Migrations แยก Transaction พร้อม `SET lock_timeout = '2s';` และ Seed Keys |
 | [`backend/app/main.py`](file:///d:/Python/IRM/backend/app/main.py) | ลงทะเบียน `auth_v1_router` และ `system_blueprint_router`, Middleware `capture_request_ip_context`, CORS `expose_headers` (`X-Challenge-Expired`, `X-Session-Expired`, `X-CIAM-Framework-Version`) |
 | [`frontend/src/lib/idle-logout.ts`](file:///d:/Python/IRM/frontend/src/lib/idle-logout.ts) | `triggerCoordinatedIdleLogout()` ล้าง Token IRM + ยิง `/api/auth/logout?reason=idle_timeout` + Redirect ผ่าน CIAM `/api/v1/oauth/logout?full_logout=1&reason=idle_timeout` |
 | [`frontend/src/hooks/useIdleTimeout.ts`](file:///d:/Python/IRM/frontend/src/hooks/useIdleTimeout.ts) | Hook ดักจับ User Activity (Throttle 1.5s) และซิงค์เวลาข้ามแท็บผ่าน `localStorage` |
 | [`frontend/src/components/common/IdleTimeoutWarningModal.tsx`](file:///d:/Python/IRM/frontend/src/components/common/IdleTimeoutWarningModal.tsx) | Modal แจ้งเตือนนับถอยหลัง 60 วินาทีก่อนตัดเซสชัน พร้อมปุ่มขยายเวลาใช้งาน |
-| [`frontend/src/app/(dashboard)/layout.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/layout.tsx) | เชื่อม `useIdleTimeout` + `triggerCoordinatedIdleLogout` + `IdleTimeoutWarningModal` และ `ForcedPasswordChangeModal` |
-| [`frontend/src/app/(dashboard)/admin/logs/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/logs/page.tsx) | แสดงผล ค้นหา และ Export CSV คอลัมน์ `Client IP` และ Badge `ciam_sso` / `security_break_glass` / `system_setting` |
-| [`frontend/src/app/(dashboard)/admin/settings/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/settings/page.tsx) | ช่องตั้งค่า Idle Timeout (นาที) & Warning Countdown (วินาที), Masking Display และปุ่มลิงก์ `10. System Blueprint (Admin)` |
+| [`frontend/src/app/(dashboard)/layout.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/layout.tsx) | เชื่อม `useIdleTimeout` + `triggerCoordinatedIdleLogout` + `IdleTimeoutWarningModal`, `ForcedPasswordChangeModal` และ Route Guard ล็อค `/admin/settings` เฉพาะ Admin (คงสิทธิ์ `Auditor` บน `/admin/settings/blueprint`) |
+| [`frontend/src/app/(dashboard)/admin/logs/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/logs/page.tsx) | เพิ่ม Filter & คอลัมน์ `Event ID` / `Severity`, Expandable Row Drawer ดู JSON Payload, คอลัมน์ `Client IP`, และ Export `CSV` / `JSON (ECS)` / `CEF` |
+| [`frontend/src/app/(dashboard)/admin/settings/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/settings/page.tsx) | Route Guard เฉพาะ Admin ก่อนยิง API, การ์ดสวิตช์ `ciam_log_shipping_enabled` + ปุ่ม **`[ ⚡ ทดสอบส่ง Log ]`** ใน Section 6, Idle Timeout, Masking Display และปุ่มลิงก์ `10. System Blueprint (Admin)` |
 | [`frontend/src/app/(dashboard)/admin/settings/blueprint/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/settings/blueprint/page.tsx) | หน้า Admin/Auditor System Blueprint (TOC, Search, Export `.md`, Print/PDF) |
 | [`frontend/src/components/blueprint/BlueprintMarkdownViewer.tsx`](file:///d:/Python/IRM/frontend/src/components/blueprint/BlueprintMarkdownViewer.tsx) | Markdown + Dynamic Mermaid SVG Renderer สำหรับพิมพ์เขียวระบบ |
 | [`frontend/src/app/login/page.tsx`](file:///d:/Python/IRM/frontend/src/app/login/page.tsx) | HMAC Challenge (`/api/v1/auth/login-challenge`) + `autoComplete`, แบนเนอร์ Break-Glass / `idle_timeout`, และแนบ `prompt=login&reason=idle_timeout` |
@@ -195,6 +202,12 @@ docker compose -f docker-compose.yml ps
 docker compose -f docker-compose.yml logs irm-backend --tail 25
 ```
 
+*(รัน Migration Schema `v2.20.0` แบบ Idempotent เพิ่มเติมได้ — ทั้งนี้ `init_db.py` จะรัน DDL เดียวกันให้อัตโนมัติตอนบูตด้วยเช่นกัน):*
+
+```bash
+docker exec -i irm-backend python -m app.migrations.add_ciam_v220_schema
+```
+
 *(กรณีติดตั้งบนฐานข้อมูลใหม่ครั้งแรกเท่านั้น: `docker exec -i irm-backend python -m app.migrations.add_ciam_v215_schema`)*
 
 ---
@@ -202,16 +215,15 @@ docker compose -f docker-compose.yml logs irm-backend --tail 25
 ## 📌 6. Checkpoint สำหรับการเริ่มงานในครั้งหน้า (Next Session)
 
 * **สถานะความพร้อมของโค้ดและ Production:**
-  * Latest Code Commit: `b43e90d` (`feat(security): implement Enterprise CIAM v2.18.0 OWASP API Security Top 10 compliance`) ถูก Push ขึ้น GitHub `main` และ Deploy ขึ้น Production VPS (`https://irm.windowasia.com`) แล้ว
-  * **Live Production Verification (14/12/2026):**
-    * `GET https://irm.windowasia.com/api/auth/sso/config` ตอบกลับ `HTTP/2 200` พร้อม Header `x-ciam-framework-version: 2.18.0`, `"framework_version": "2.18.0"`, และ OWASP Security Headers (`x-content-type-options: nosniff`, `x-frame-options: DENY`, `referrer-policy: strict-origin-when-cross-origin`, `permissions-policy`)
-    * `GET https://irm.windowasia.com/docs` ตอบกลับ `HTTP/2 404` (ปิด Swagger/OpenAPI บน Production สำเร็จ)
-  * **Local Verification:**
-    * Backend: `python -m py_compile` และ `ast.parse` ผ่านสมบูรณ์ครบ `68/68` ไฟล์ใน `backend/app` พร้อมผ่านการตรวจสอบ `url_guard.validate_outbound_url` และ `CIAM_FRAMEWORK_VERSION == '2.18.0'`
+  * Latest Code Commit: `e212a13` (`feat(ciam): add CIAM log shipping toggle and test ingest button in System Settings`) ต่อเนื่องจาก `0503a52` (`feat(ciam): implement Enterprise CIAM Framework v2.20.0 compliance`) และ `1fb5f0d` (`v2.19.0`) — ถูก Push ขึ้น GitHub `origin/main` เรียบร้อยแล้ว **(รอ Pull & Rebuild บน Production VPS)**
+  * **Local Verification (23/12/2026):**
+    * Backend: `python -m py_compile` และ `ast.parse` ผ่านสมบูรณ์ครบ `71/71` ไฟล์ใน `backend/app` พร้อมผ่านการตรวจสอบ `resolve_event_metadata` (ครบ 20 Event ID cases), `redact_sensitive_data`, ลำดับ Route `/api/logs/export` ก่อน `/{log_id}` และ `CIAM_FRAMEWORK_VERSION == '2.20.0'` (`ALL_CHECKS_PASSED`)
     * Zero-Secrets Check บน `docs/blueprint/*.md` ผ่านเรียบร้อย (ไม่พบ Secret/Password/Token จริง)
     * Frontend: `npm run build` สำเร็จครบ `21/21` Static Pages (0 errors)
-* **UI Smoke Checks ที่แนะนำให้ตรวจสอบเพิ่มเติมบน Browser:**
-  1. กด **Ping / ซิงก์** ที่การ์ด IRM บน Central IAM (`/applications`) เพื่อยืนยัน Badge เวอร์ชันเปลี่ยนเป็น `v2.18.0` สีเขียว
-  2. ตรวจสอบหน้า `/admin/settings` ว่า `management_api_key`, `qms_api_key`, และ `sap_ingest_token` ยังแสดง/Copy ได้ปกติ ส่วนรหัสผ่าน (`smtp_password`, `sap_password`, `ad_secret_key`, `telegram_bot_token`, `ciam_client_secret`, `ai_api_key`) ถูก Mask และปุ่ม Test Email / Test AD ยังทำงานได้ปกติ
-  3. ทดสอบผูก Telegram QR Code (`TelegramSyncModal`) เพื่อยืนยันการ Poll ผ่าน `POST /api/users/telegram-bind-status`
-  4. ทดสอบเรียก `/api/groups` หรือ `/api/operation` (write endpoints) ด้วยบัญชี `Viewer` ต้องได้ `403 Forbidden`
+* **Production Deploy & Browser Smoke Checks สำหรับครั้งหน้า:**
+  1. Deploy โค้ดล่าสุด (`e212a13`) บน VPS `/var/www/Irm` และรัน Migration `add_ciam_v220_schema`
+  2. กด **Ping / ซิงก์** ที่การ์ด IRM บน Central IAM (`/applications`) เพื่อยืนยัน Badge เวอร์ชันเปลี่ยนเป็น `v2.20.0` สีเขียว
+  3. เข้า **Admin → System Setting → `6. Central IAM SSO`** ทดสอบปุ่ม **`[ ⚡ ทดสอบส่ง Log ]`** (Event ID `5504`) และสวิตช์ `ciam_log_shipping_enabled` ว่าขึ้นผลลัพธ์ `HTTP 200` / `201` พร้อม Latency และเห็นรายการในหน้า Audit Logs ของ Central IAM
+  4. ตรวจสอบสิทธิ์ RBAC: บัญชีที่ไม่ใช่ Admin (`PU User`, `Viewer`, `Auditor`) ต้องโดน `403 Forbidden` บน `/api/settings*` และไม่เห็นเมนู `/admin/settings` ขณะที่ `Auditor` ยังเปิด `/admin/settings/blueprint` ได้ปกติ
+  5. ตรวจสอบว่าพนักงานทั่วไป (`PU User` / `Viewer`) ยังเห็นและใช้งาน Floating **AI Copilot Widget** ได้ปกติผ่าน `GET /api/ai/status`
+  6. ตรวจสอบหน้า **`/admin/logs`**: กรองตาม `Event ID` / `Severity`, คลิกขยายแถว (Expandable Row Drawer) ดู JSON Payload, และทดสอบ Export ทั้ง `CSV`, `JSON (ECS)` และ `CEF`
