@@ -70,10 +70,26 @@ async def get_current_user(
 
 
 def _is_admin_user(user: User) -> bool:
+    group_name = (user.group.name or "").strip().lower() if user.group else ""
     return bool(
-        (user.username and user.username.lower() == "admin")
-        or (user.group and user.group.name.lower() == "admin")
+        (user.username and user.username.strip().lower() == "admin")
+        or group_name in ("admin", "super_admin", "super admin")
     )
+
+
+def require_strict_admin(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    """
+    Strict Admin-Only guard (Enterprise CIAM v2.20.0, Section 17.1).
+    Allows ONLY SUPER_ADMIN and ADMIN roles; denies AUDITOR, IT_HELPDESK, and regular users with HTTP 403.
+    """
+    if not _is_admin_user(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="System Settings access is strictly restricted to SUPER_ADMIN and ADMIN roles only.",
+        )
+    return current_user
 
 
 def _is_auditor_user(user: User) -> bool:
@@ -96,15 +112,22 @@ def require_permission(menu_path: str, action: str = "view"):
     """
     Dependency factory to check if the current user has permission for a specific menu and action.
     Action can be: 'view', 'create', 'edit', 'delete'.
-    Enforces Read-Only restriction for Auditor role (OWASP API5:2023).
+    Enforces Read-Only restriction for Auditor role (OWASP API5:2023)
+    and Strict Admin-Only restriction for /admin/settings (CIAM v2.20.0 Section 17.1).
     """
     async def permission_checker(
         current_user: Annotated[User, Depends(get_current_user)],
         db: Annotated[AsyncSession, Depends(get_db)],
     ) -> User:
-        # Admin bypass if user is 'admin' or belongs to 'Admin' group
+        # Admin bypass if user is 'admin' or belongs to 'Admin'/'Super Admin' group
         if _is_admin_user(current_user):
             return current_user
+
+        if menu_path == "/admin/settings":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="System Settings access is strictly restricted to SUPER_ADMIN and ADMIN roles only.",
+            )
 
         if _is_auditor_user(current_user) and action in ("create", "edit", "delete"):
             raise HTTPException(
@@ -160,9 +183,15 @@ def require_any_permission(checks: list[tuple[str, str]]):
         if _is_admin_user(current_user):
             return current_user
 
-        effective_checks = checks
+        effective_checks = [(path, act) for path, act in checks if path != "/admin/settings"]
+        if not effective_checks:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="System Settings access is strictly restricted to SUPER_ADMIN and ADMIN roles only.",
+            )
+
         if _is_auditor_user(current_user):
-            effective_checks = [(path, act) for path, act in checks if act == "view"]
+            effective_checks = [(path, act) for path, act in effective_checks if act == "view"]
             if not effective_checks:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,

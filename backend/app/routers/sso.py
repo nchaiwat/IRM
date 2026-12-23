@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import require_permission
+from app.dependencies import require_strict_admin
 from app.models.user import User
 from app.models.group import Group
 from app.models.system_setting import SystemSetting
@@ -414,7 +414,7 @@ async def toggle_break_glass_mode(
     req: SsoBreakGlassToggleRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """
     Emergency Break-Glass Control:

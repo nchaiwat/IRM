@@ -95,6 +95,19 @@ sequenceDiagram
    - `url_guard.py` (`validate_outbound_url`) blocks cloud metadata (`169.254.0.0/16`, `metadata.google.internal`, `fd00:ec2::254`), embedded credentials, and unauthorized hosts while permitting configured intranet AD Gateway / Ollama / SAP API hosts.
    - All `httpx` and `urllib` outbound calls set `follow_redirects=False` / `NoRedirectHandler`.
 
+## 6. Strict Admin-Only Settings, Windows Event IDs & Log Ingestion (`v2.20.0`)
+
+1. **Strict Admin-Only Settings RBAC (Section 17.1):**
+   - `require_strict_admin` restricts all `/api/settings/*`, `/api/telegram/*` webhook controls, `/api/sap/*` agent/token controls, and `/api/auth/sso/break-glass-toggle` strictly to `SUPER_ADMIN` / `ADMIN` (`HTTP 403 Forbidden` for `AUDITOR`, `IT_HELPDESK`, `PU User`, `Viewer`).
+   - `/admin/settings` is hard-hidden in `/api/menus`, forced `false` in `/api/auth/me` and `/api/auth-matrix` for non-Admin groups, and guarded on Frontend before issuing any settings API call.
+   - `SpokeCopilotWidget` reads `GET /api/ai/status` (returns only `{"enabled": bool}`) so regular users retain AI chat without accessing `/api/settings/ai`.
+   - `Auditor` retains read-only access to `/admin/settings/blueprint` and `/api/v1/system/blueprint*` per Section 15.2.
+2. **Windows-Aligned Event ID Taxonomy & Non-Blocking Shipping (Section 17.2–17.4):**
+   - Every `transaction_logs` entry receives a numeric `event_id` (`4624`–`4740`, `5105`, `5301`, `5601`–`5603`) and `severity` (`INFO`/`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`) via `event_taxonomy.py`.
+   - `ciam_log_shipper.py` ships security, identity, policy, governance, and export events asynchronously (`asyncio.create_task`, `timeout=2.5s`, `follow_redirects=False`, SSRF-guarded) to `POST {ciam_base_url}/api/v1/logs/ingest` using `external_event_id: "irm-tx-{id}"` and recursive secret redaction (`***REDACTED***`).
+3. **Expandable Audit Log Explorer & SIEM Export (Section 17.5):**
+   - `GET /api/logs` supports `event_id` & `severity` filtering; `GET /api/logs/export?format=csv|json|cef` exports UTF-8 CSV, Elastic Common Schema (`ECS 8.11`), and `CEF:0` formats.
+
 ## 4. Scheduled Automation Jobs (`Asia/Bangkok`)
 
 | Schedule | Job Function | Safeguard / Behavior |

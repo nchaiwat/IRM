@@ -111,6 +111,15 @@ async def run_ddl_migrations():
         "ALTER TABLE transaction_logs ALTER COLUMN ip_address SET DEFAULT '127.0.0.1 (SYSTEM)';",
         "ALTER TABLE transaction_logs ALTER COLUMN ip_address SET NOT NULL;",
         "CREATE INDEX IF NOT EXISTS idx_trans_logs_ip ON transaction_logs(ip_address);",
+
+        # transaction_logs.event_id & severity (Enterprise CIAM v2.20.0 Windows-Aligned Event Taxonomy)
+        "ALTER TABLE transaction_logs ADD COLUMN IF NOT EXISTS event_id INTEGER;",
+        "ALTER TABLE transaction_logs ADD COLUMN IF NOT EXISTS severity VARCHAR(20) DEFAULT 'INFO';",
+        "UPDATE transaction_logs SET severity = 'INFO' WHERE severity IS NULL OR TRIM(severity) = '';",
+        "ALTER TABLE transaction_logs ALTER COLUMN severity SET DEFAULT 'INFO';",
+        "ALTER TABLE transaction_logs ALTER COLUMN severity SET NOT NULL;",
+        "CREATE INDEX IF NOT EXISTS idx_trans_logs_event_id ON transaction_logs(event_id);",
+        "CREATE INDEX IF NOT EXISTS idx_trans_logs_severity ON transaction_logs(severity);",
     ]
 
     for sql in migrations:

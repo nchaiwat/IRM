@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import require_permission
+from app.dependencies import require_strict_admin
 from app.models.system_setting import SystemSetting
 from app.models.telegram_bind_token import TelegramBindToken
 from app.models.user import User
@@ -133,7 +133,7 @@ async def telegram_webhook(
 @router.get("/webhook-info")
 async def get_webhook_info(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Query current Telegram Webhook info from Telegram Bot API."""
     settings_rows = (await db.execute(select(SystemSetting).where(SystemSetting.category == "telegram"))).scalars().all()
@@ -158,7 +158,7 @@ async def get_webhook_info(
 @router.post("/register-webhook")
 async def register_webhook(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Register or refresh the Telegram Webhook pointing to IRM production URL."""
     settings_rows = (await db.execute(select(SystemSetting).where(SystemSetting.category == "telegram"))).scalars().all()
@@ -206,7 +206,7 @@ async def register_webhook(
 @router.post("/delete-webhook")
 async def delete_webhook(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Delete Telegram Webhook."""
     settings_rows = (await db.execute(select(SystemSetting).where(SystemSetting.category == "telegram"))).scalars().all()

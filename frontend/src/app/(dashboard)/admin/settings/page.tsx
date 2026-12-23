@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth-context';
+import { useAuth, getLandingPage } from '@/lib/auth-context';
 import { SystemSetting } from '@/types';
 import {
   Settings,
@@ -58,12 +59,16 @@ function formatDateThai(dateStr?: string | null) {
 
 export default function SettingsPage() {
   const { user } = useAuth();
-  const isBlueprintAdmin = Boolean(
+  const router = useRouter();
+  const isStrictAdmin = Boolean(
     user &&
       (user.username?.toLowerCase() === 'admin' ||
-        ['admin', 'super_admin', 'super admin', 'auditor'].includes(
+        ['admin', 'super_admin', 'super admin'].includes(
           (user.group_name || '').toLowerCase()
         ))
+  );
+  const isBlueprintAdmin = Boolean(
+    isStrictAdmin || (user && (user.group_name || '').toLowerCase() === 'auditor')
   );
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -208,6 +213,12 @@ export default function SettingsPage() {
   const [savingAi, setSavingAi] = useState(false);
 
   useEffect(() => {
+    if (!user) return;
+    if (!isStrictAdmin) {
+      setLoading(false);
+      router.replace(getLandingPage(user));
+      return;
+    }
     if (typeof window !== 'undefined') {
       setCurrentOrigin(window.location.origin);
     }
@@ -217,7 +228,7 @@ export default function SettingsPage() {
     fetchCiamSettings();
     fetchAiSettings();
     fetchGroups();
-  }, []);
+  }, [user, isStrictAdmin, router]);
 
   const fetchAiSettings = async () => {
     try {
@@ -838,6 +849,10 @@ export default function SettingsPage() {
   const currentAgentFilename = `irm_agent_sync_v${currentAgentVer}.py`;
   const ingestEndpointUrl = `${currentOrigin}/api/sap/inbound-push`;
   const currentToken = settings.sap_ingest_token || 'tok_irm_ingest_sec_8a39f029b4c12e87';
+
+  if (user && !isStrictAdmin) {
+    return null;
+  }
 
   if (loading) {
     return (

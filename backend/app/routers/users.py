@@ -67,6 +67,25 @@ async def create_user(
     db.add(user)
     await db.commit()
     await db.refresh(user)
+    try:
+        from app.services.log_service import record_transaction_log
+        await record_transaction_log(
+            category="user_management",
+            action="create_user",
+            status="success",
+            message=f"สร้างบัญชีผู้ใช้งานใหม่ '{user.username}' ({user.full_name})",
+            details={
+                "user_id": user.id,
+                "username": user.username,
+                "group_id": user.group_id,
+                "use_ad_auth": user.use_ad_auth,
+            },
+            triggered_by=f"user:{current_user.username}",
+            event_id=4720,
+            severity="LOW",
+        )
+    except Exception as log_err:
+        print(f"⚠️ Could not write create_user audit log: {log_err}")
     return user
 
 
@@ -253,6 +272,8 @@ async def update_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     old_username = user.username
+    old_is_active = user.is_active
+    old_group_id = user.group_id
     if data.username is not None:
         new_username = data.username.strip()
         if not new_username:
@@ -312,9 +333,53 @@ async def update_user(
                     "new_username": user.username,
                 },
                 triggered_by=f"user:{current_user.username}",
+                event_id=4738,
+                severity="LOW",
             )
         except Exception as log_err:
             print(f"⚠️ Could not write update_username audit log: {log_err}")
+
+    if data.is_active is not None and old_is_active != user.is_active:
+        try:
+            from app.services.log_service import record_transaction_log
+            await record_transaction_log(
+                category="user_management",
+                action="enable_user" if user.is_active else "disable_user",
+                status="success",
+                message=f"{'เปิดใช้งาน' if user.is_active else 'ระงับสิทธิ์'}บัญชีผู้ใช้งาน '{user.username}'",
+                details={
+                    "user_id": user.id,
+                    "username": user.username,
+                    "previous_status": old_is_active,
+                    "is_active": user.is_active,
+                },
+                triggered_by=f"user:{current_user.username}",
+                event_id=4722 if user.is_active else 4725,
+                severity="LOW" if user.is_active else "HIGH",
+            )
+        except Exception as log_err:
+            print(f"⚠️ Could not write status change audit log: {log_err}")
+
+    if data.group_id is not None and old_group_id != user.group_id:
+        try:
+            from app.services.log_service import record_transaction_log
+            await record_transaction_log(
+                category="user_management",
+                action="update_user_role",
+                status="success",
+                message=f"เปลี่ยนแปลงกลุ่มสิทธิ์ผู้ใช้งาน '{user.username}' (group_id: {old_group_id} -> {user.group_id})",
+                details={
+                    "user_id": user.id,
+                    "username": user.username,
+                    "old_group_id": old_group_id,
+                    "new_group_id": user.group_id,
+                },
+                triggered_by=f"user:{current_user.username}",
+                event_id=4728,
+                severity="HIGH",
+            )
+        except Exception as log_err:
+            print(f"⚠️ Could not write update_user_role audit log: {log_err}")
 
     return user
 
@@ -389,6 +454,20 @@ async def reset_password(
     user.password_changed_at = datetime.now(timezone.utc)
     user.must_change_password = True
     await db.commit()
+    try:
+        from app.services.log_service import record_transaction_log
+        await record_transaction_log(
+            category="user_management",
+            action="reset_password",
+            status="success",
+            message=f"ผู้ดูแลระบบรีเซ็ตรหัสผ่านให้บัญชี '{user.username}'",
+            details={"user_id": user.id, "username": user.username},
+            triggered_by=f"user:{current_user.username}",
+            event_id=4724,
+            severity="MEDIUM",
+        )
+    except Exception as log_err:
+        print(f"⚠️ Could not write reset_password audit log: {log_err}")
     return {"message": f"Password reset successfully for user '{user.username}'"}
 
 

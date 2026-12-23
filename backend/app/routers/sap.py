@@ -10,9 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import require_permission
+from app.dependencies import require_strict_admin
 from app.models.system_setting import SystemSetting
 from app.models.user import User
+from app.services.log_service import record_transaction_log
 from app.services.sap_service import (
     generate_onprem_sync_script,
     ingest_pushed_sap_records,
@@ -83,7 +84,7 @@ async def receive_inbound_sap_push(
 async def download_or_view_agent_script(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
     download: bool = False,
 ):
     """
@@ -128,7 +129,7 @@ async def download_or_view_agent_script(
 @router.post("/regenerate-ingest-token")
 async def regenerate_ingest_token(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Generate a new secure Ingest Token for the On-Premise Python Agent."""
     new_token = f"tok_irm_ingest_sec_{secrets.token_hex(16)}"
@@ -148,13 +149,23 @@ async def regenerate_ingest_token(
         db.add(token_setting)
 
     await db.commit()
+    await record_transaction_log(
+        category="system_setting",
+        action="regenerate_sap_ingest_token",
+        status="warning",
+        message="สร้าง SAP Ingest Secret Token ใหม่สำหรับ On-Premise Python Agent",
+        details={"key_name": "sap_ingest_token"},
+        triggered_by=f"user:{current_user.username}",
+        event_id=4719,
+        severity="MEDIUM",
+    )
     return {"ingest_token": new_token, "message": "สร้าง Ingest Secret Token ใหม่สำเร็จ"}
 
 
 @router.post("/sync-now")
 async def trigger_manual_sap_sync(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Manually trigger SAP Sync."""
     result = await sync_sap_open_pos(db, triggered_by=f"Manual Admin ({current_user.full_name})")

@@ -2,7 +2,7 @@
 
 > **Application:** IRM (Incoming Raw Material Management System)  
 > **Organization:** Window Asia Public Company Limited  
-> **Integration Mode:** Mode A (Cloud Two-Way) · **CIAM Framework:** `v2.19.0` (Entry-Origin-Aware Logout & OWASP API Security Top 10 - 2023)
+> **Integration Mode:** Mode A (Cloud Two-Way) · **CIAM Framework:** `v2.20.0` (Strict Admin-Only Settings, Windows-Aligned Event IDs, Centralized Spoke Log Ingestion & OWASP API Security Top 10 - 2023)
 
 ## 1. Tech Stack & Runtime Services
 
@@ -30,6 +30,7 @@ flowchart TD
     BE -->|"SQLAlchemy Async"| DB[("irm-db PostgreSQL :5432")]
     BE -->|"Activity & Revocation"| Redis[("irm-redis :6379")]
     BE -->|"OIDC Token & JWKS / Logout"| CIAM
+    BE -->|"POST /api/v1/logs/ingest (Best-Effort)"| CIAM
     BE -->|"Break-Glass AD Failover"| ADGW["AD Gateway (:3100)"]
     BE -->|"Report 8 Read-Only (pymssql)"| SAP["SAP Business One SQL (:1433)"]
     BE -->|"SMTP / Telegram Bot API"| Notify["SMTP & Telegram Notifications"]

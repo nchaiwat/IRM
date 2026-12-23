@@ -30,13 +30,12 @@ export function SpokeCopilotWidget() {
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Check if AI Copilot is enabled and configured before rendering
+  // Check if AI Copilot is enabled before rendering (CIAM v2.20.0: non-sensitive /api/ai/status)
   const checkStatus = () => {
     api
-      .get('/api/settings/ai')
+      .get('/api/ai/status')
       .then((res) => {
-        // Show widget when enabled is true (or ai_copilot_enabled is on)
-        setEnabled(Boolean(res.data?.enabled ?? res.data?.ai_copilot_enabled));
+        setEnabled(Boolean(res.data?.enabled));
       })
       .catch(() => {
         setEnabled(false);

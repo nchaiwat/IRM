@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import _is_admin_user, get_current_user
 from app.models.auth_matrix import AuthMatrix
 from app.models.menu import Menu
 from app.models.user import User
@@ -34,19 +34,20 @@ async def get_menu_tree(
     result = await db.execute(stmt)
     all_menus = result.scalars().all()
 
-    is_admin = bool(current_user.group and current_user.group.name.lower() == "admin")
+    is_admin = _is_admin_user(current_user)
 
-    # 2. If not admin, determine allowed menu IDs from AuthMatrix
+    # 2. If not admin, determine allowed menu IDs from AuthMatrix (hard-hide /admin/settings per CIAM v2.20.0 Section 17.1)
     allowed_menu_ids: set[int] = set()
     if is_admin:
         allowed_menu_ids = {m.id for m in all_menus}
     elif current_user.group_id:
+        settings_menu_ids = {m.id for m in all_menus if m.path == "/admin/settings"}
         matrix_stmt = select(AuthMatrix).where(
             AuthMatrix.group_id == current_user.group_id,
             AuthMatrix.can_view == True,
         )
         matrix_rows = (await db.execute(matrix_stmt)).scalars().all()
-        allowed_menu_ids = {row.menu_id for row in matrix_rows}
+        allowed_menu_ids = {row.menu_id for row in matrix_rows if row.menu_id not in settings_menu_ids}
     else:
         return []
 

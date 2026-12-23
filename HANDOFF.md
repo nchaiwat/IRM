@@ -1,9 +1,9 @@
 # 📌 IRM System — HANDOFF & PROGRESS LOG
 
-> **วันที่บันทึก:** 14 ธันวาคม 2026 (14:00 น.)  
-> **สถานะโครงการ:** Live & Verified at Central IAM Specification v2.18.0 (`https://irm.windowasia.com`)  
+> **วันที่บันทึก:** 23 ธันวาคม 2026 (15:15 น.)  
+> **สถานะโครงการ:** Ready to Deploy at Central IAM Specification v2.20.0 (`https://irm.windowasia.com`)  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
-> **Latest Code Commit:** `b43e90d` (`feat(security): implement Enterprise CIAM v2.18.0 OWASP API Security Top 10 compliance`)  
+> **Previous Code Commit:** `1fb5f0d` (`fix(auth): enforce entry-origin-aware logout and strict local isolation (v2.19.0)`)  
 > **VPS Hostinger Path:** `/var/www/Irm`  
 
 ---
@@ -15,6 +15,20 @@
 ---
 
 ## 🏗️ 2. สรุปความคืบหน้าและการพัฒนางานล่าสุด
+
+### -3) 🔐 มาตรฐาน Central IAM Enterprise Specification v2.19.0 – v2.20.0 (23 ธันวาคม 2026)
+* **Strict Admin-Only Settings Visibility & RBAC (หมวด K ข้อ 17.1 — v2.20.0):**
+  * อัปเกรด `CIAM_FRAMEWORK_VERSION = "2.20.0"` ใน [`ciam_config_service.py`](file:///d:/Python/IRM/backend/app/services/ciam_config_service.py)
+  * เพิ่ม `require_strict_admin` ใน [`dependencies.py`](file:///d:/Python/IRM/backend/app/dependencies.py) (อนุญาตเฉพาะ `SUPER_ADMIN` / `ADMIN`, ตอบ `HTTP 403` สำหรับ `AUDITOR`, `IT_HELPDESK`, `PU User`, `Viewer`) และนำไปล็อค [`settings.py`](file:///d:/Python/IRM/backend/app/routers/settings.py), [`ai_copilot.py`](file:///d:/Python/IRM/backend/app/routers/ai_copilot.py) (`/api/settings/ai*`), [`telegram.py`](file:///d:/Python/IRM/backend/app/routers/telegram.py) (webhook controls), [`sap.py`](file:///d:/Python/IRM/backend/app/routers/sap.py) (agent/token/sync), และ [`sso.py`](file:///d:/Python/IRM/backend/app/routers/sso.py) (`/break-glass-toggle`) โดยคงสิทธิ์ `Auditor` บน `/admin/settings/blueprint` และ `/api/v1/system/blueprint*` ไว้ตามหมวด I
+  * เพิ่ม `GET /api/ai/status` ใน [`ai_copilot.py`](file:///d:/Python/IRM/backend/app/routers/ai_copilot.py) (คืนเฉพาะ `{"enabled": bool}`) และสลับ [`SpokeCopilotWidget.tsx`](file:///d:/Python/IRM/frontend/src/components/common/SpokeCopilotWidget.tsx) มาเรียกเส้นนี้ เพื่อให้พนักงานทั่วไปยังใช้ AI Copilot ได้โดยไม่แตะ `/api/settings/ai`
+  * ซ่อน `/admin/settings` ใน [`menus.py`](file:///d:/Python/IRM/backend/app/routers/menus.py), บังคับ `false` ใน [`auth.py`](file:///d:/Python/IRM/backend/app/routers/auth.py) (`/me`) และ [`auth_matrix.py`](file:///d:/Python/IRM/backend/app/routers/auth_matrix.py), พร้อม Route Guard ก่อนยิง API ใน [`layout.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/layout.tsx) และ [`admin/settings/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/settings/page.tsx)
+* **Windows-Aligned Event ID Taxonomy, Non-Blocking Log Ingestion & SIEM Export (หมวด K ข้อ 17.2–17.5 — v2.20.0):**
+  * เพิ่มคอลัมน์ `event_id INTEGER NULL` และ `severity VARCHAR(20) NOT NULL DEFAULT 'INFO'` พร้อม Index ใน [`transaction_log.py`](file:///d:/Python/IRM/backend/app/models/transaction_log.py), [`init_db.py`](file:///d:/Python/IRM/backend/app/init_db.py), และสคริปต์ [`add_ciam_v220_schema.py`](file:///d:/Python/IRM/backend/app/migrations/add_ciam_v220_schema.py)
+  * สร้าง [`event_taxonomy.py`](file:///d:/Python/IRM/backend/app/services/event_taxonomy.py) แปลง `(category, action, status)` เป็น Windows Security Event IDs (`4624`–`4740`, `5105`, `5301`, `5601`–`5603`) + `severity` + `redact_sensitive_data()` และเติม Audit Logs ที่ขาดใน `users.py` (`4720`/`4722`/`4724`/`4725`/`4728`), `settings.py` (`4719`), `sap.py` (`4719`), และ `auth_matrix.py` (`4728`)
+  * สร้าง [`ciam_log_shipper.py`](file:///d:/Python/IRM/backend/app/services/ciam_log_shipper.py) ส่งเหตุการณ์ความปลอดภัยแบบ Non-blocking Best-Effort (`asyncio.create_task`, `timeout=2.5s`, `follow_redirects=False`, SSRF-guarded, `external_event_id: "irm-tx-{id}"`, Redacted Details) ไปยัง `POST {ciam_base_url}/api/v1/logs/ingest` โดยใช้ `ciam_base_url` และ `management_api_key` ที่มีอยู่แล้วใน `system_settings`
+  * อัปเกรด [`logs.py`](file:///d:/Python/IRM/backend/app/routers/logs.py) (Filter `event_id`/`severity` + `GET /api/logs/export?format=csv|json|cef` วางก่อน `/{log_id}`) และ [`admin/logs/page.tsx`](file:///d:/Python/IRM/frontend/src/app/(dashboard)/admin/logs/page.tsx) (Expandable Row Drawer + Filter `Event ID`/`Severity` + Export `CSV` / `JSON (ECS)` / `CEF`)
+* **Entry-Origin-Aware Logout & Strict Local Isolation (v2.19.0 — Commit `1fb5f0d`):**
+  * แยก 3 กรณี Logout ชัดเจน (`local` → Spoke `/login` เท่านั้น, `sso/direct` → CIAM `full_logout=1` แล้วกลับ Spoke `/login`, `sso/portal` → CIAM `return_to_portal=1`) ใน [`auth-context.tsx`](file:///d:/Python/IRM/frontend/src/lib/auth-context.tsx) และ [`idle-logout.ts`](file:///d:/Python/IRM/frontend/src/lib/idle-logout.ts)
 
 ### -2) 🛡️ มาตรฐาน Central IAM Enterprise Specification v2.18.0 — OWASP API Security Top 10 (2023) & ThaiCERT (14 ธันวาคม 2026)
 * **BOLA / BFLA / BOPLA Hardening (API1, API3, API5):**

@@ -1,7 +1,7 @@
 # 📌 IRM — Central IAM SSO Integration Checkpoint
 
 > บันทึกสถานะการพัฒนาระบบเชื่อมต่อ Central IAM SSO ตามเอกสาร `docs/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`  
-> อัปเดตล่าสุด: 14 ธันวาคม 2026 (CIAM Specification v2.18.0 Compliant)
+> อัปเดตล่าสุด: 23 ธันวาคม 2026 (CIAM Specification v2.20.0 Compliant)
 
 ---
 
@@ -49,6 +49,11 @@
   - [x] **หมวด J (API1, API3, API5):** Item-group ownership checks (`operation.py`, `history.py`), Token-only ownership enforcement (`supplier_portal.py`), `require_permission` / `require_any_permission` (`groups.py`, `sap.py`, `operation.py`), `Auditor` Read-Only guard (`dependencies.py`), และ Password Secret Masking ใน `GET /api/settings` (คง 3 API Keys ให้ Admin ดู/Copy ได้)
   - [x] **หมวด J (API2, API4, API6):** `secrets.compare_digest` (`qms_integration.py`, `sap.py`), `POST /api/users/telegram-bind-status` แทน `?token=`, Scoped Rate Limiters (`auth_aux`, `ai_chat`, `notification`, `portal`), Payload Cap `2 MB`/`10 MB` (`413`), และ `logs.py` `page_size <= 100`
   - [x] **หมวด J (API7, API8, API9, API10):** `url_guard.py` + `follow_redirects=False` / `NoRedirectHandler` ทุก Outbound HTTP Call, ปิด `/docs`/`/redoc`/`/openapi.json` บน Production (`APP_ENV=production` + Nginx 404), Security Headers, Global Safe Error 500, API Inventory ใน `docs/blueprint/04-data-and-api.md`, และ `CIAM_FRAMEWORK_VERSION = "2.18.0"`
+- [x] **Step 10: มาตรฐาน Enterprise Central IAM v2.19.0–v2.20.0 (23/12/2026)**
+  - [x] **v2.19.0:** Entry-Origin-Aware Logout (`local` vs `sso/direct` vs `sso/portal`) & Strict Local Isolation (`1fb5f0d`)
+  - [x] **หมวด K ข้อ 17.1:** Strict Admin-Only Settings Visibility & RBAC (`require_strict_admin` + Hard-hide `/admin/settings` + `GET /api/ai/status` สำหรับ `SpokeCopilotWidget`, คงสิทธิ์ `Auditor` บน Blueprint)
+  - [x] **หมวด K ข้อ 17.2–17.4:** `transaction_logs.event_id` & `severity` + `event_taxonomy.py` (Windows-aligned Event IDs `4624`–`5603` + Secret Redaction) + `ciam_log_shipper.py` (Non-blocking `POST /api/v1/logs/ingest`) + เติม Audit Logs ที่ขาด (`users.py`, `settings.py`, `sap.py`, `auth_matrix.py`)
+  - [x] **หมวด K ข้อ 17.5:** `GET /api/logs/export?format=csv|json|cef` + Expandable Row Drawer & `Event ID`/`Severity` Filters บน `/admin/logs` + `CIAM_FRAMEWORK_VERSION = "2.20.0"`
 - [x] พร้อม Git Commit & Push เพื่อ Deploy ขึ้น VPS Hostinger (`/var/www/Irm`)
 
 ---

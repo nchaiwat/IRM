@@ -81,6 +81,8 @@ erDiagram
         string action
         string status
         string ip_address
+        int event_id
+        string severity
         string message
         text details
         string triggered_by
@@ -95,7 +97,9 @@ erDiagram
 | `GET /api/auth/sso/config`, `POST /api/auth/sso/authorize-url`, `POST /api/auth/sso/callback`, `GET /api/v1/auth/login-challenge`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout` | Public / Rate-Limited / HMAC Challenge | All users (Callback & Login protected by `spoke_rate_limiter`; callback verifies RS256 + `iss`/`aud`/`exp`) |
 | `GET /api/auth/me`, `POST /api/auth/heartbeat`, `POST /api/auth/local/change-password`, `POST /api/ai/chat` | Bearer JWT (`get_current_user`) | Authenticated active users (checks Redis/memory idle timeout & session revocation) |
 | `/api/dashboard/*`, `/api/operation/*`, `/api/calendar`, `/api/receiving-checklist/*`, `/api/items/*`, `/api/suppliers/*`, `/api/history/*` | Bearer JWT + `require_permission(menu_path, action)` | Scoped by `AuthMatrix` (`can_view`/`create`/`edit`/`delete`) & `allowed_item_groups` |
-| `/api/settings/*`, `/api/auth/sso/break-glass-toggle`, `/api/users/*`, `/api/groups/*`, `/api/auth-matrix`, `/api/logs/*` | Bearer JWT + Admin Route Permission | Admin (`Admin` group or configured `AuthMatrix`) |
+| `/api/settings/*`, `/api/auth/sso/break-glass-toggle`, `/api/sap/generate-agent-script`, `/api/sap/regenerate-ingest-token`, `/api/sap/sync-now`, `/api/telegram/webhook-info`, `/api/telegram/register-webhook`, `/api/telegram/delete-webhook` | Bearer JWT + `require_strict_admin` | Strictly `SUPER_ADMIN` / `ADMIN` only (`HTTP 403` for `AUDITOR`, `IT_HELPDESK`, and regular users per CIAM v2.20.0 Section 17.1) |
+| `/api/users/*`, `/api/groups/*`, `/api/auth-matrix`, `/api/logs/*` | Bearer JWT + Admin Route Permission | Admin (`Admin` group or configured `AuthMatrix`) |
+| `GET /api/ai/status` | Bearer JWT (`get_current_user`) | Authenticated users — returns only `{"enabled": bool}` (zero secrets/config) |
 | `GET /api/v1/system/blueprint`, `GET /api/v1/system/blueprint/export` | Bearer JWT + `_require_blueprint_admin` | Strictly `admin` / `Admin` / `Super_Admin` / `Auditor` (`HTTP 403` otherwise) |
 | `GET/POST /api/v1/directory/accounts`, `PATCH .../status` | `X-Management-API-Key` + IP Whitelist | Central IAM Server (`X-CIAM-Origin-IP` / `157.173.219.153`) |
 | `GET /api/external/qms/inbound-deliveries` | `X-API-Key` / Bearer Token | QMS System (Pull-only) |
@@ -115,10 +119,10 @@ erDiagram
 | `POST` | `/api/auth/logout` | Public / Bearer JWT (revokes session) | `ACTIVE` |
 | `GET` | `/api/auth/me` | Bearer JWT (`get_current_user`) | `ACTIVE` |
 | `POST` | `/api/auth/local/change-password` | Bearer JWT (`get_current_user`) | `ACTIVE` |
-| `GET` | `/api/auth/sso/config` | Public (returns `framework_version: 2.19.0`) | `ACTIVE` |
+| `GET` | `/api/auth/sso/config` | Public (returns `framework_version: 2.20.0`) | `ACTIVE` |
 | `POST` | `/api/auth/sso/authorize-url` | Public + `auth_aux_rate_limiter` | `ACTIVE` |
 | `POST` | `/api/auth/sso/callback` | Public + `spoke_rate_limiter` + OIDC RS256 | `ACTIVE` |
-| `POST` | `/api/auth/sso/break-glass-toggle` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
+| `POST` | `/api/auth/sso/break-glass-toggle` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
 | `GET` | `/api/v1/directory/accounts` | `X-Management-API-Key` + IP Whitelist | `ACTIVE` |
 | `GET` | `/api/directory/accounts` | `X-Management-API-Key` + IP Whitelist (Fallback alias) | `ACTIVE` |
 | `POST` | `/api/v1/directory/accounts` | `X-Management-API-Key` + IP Whitelist | `ACTIVE` |
@@ -162,9 +166,9 @@ erDiagram
 | `GET` | `/api/history` | Bearer JWT + `/history` (`view`) + Item Group scope | `ACTIVE` |
 | `GET` | `/api/history/items/{item_id}/audit-logs` | Bearer JWT + `/history` (`view`) + Item Group scope | `ACTIVE` |
 | `POST` | `/api/sap/inbound-push` | `X-IRM-Ingest-Key` / Bearer (constant-time compare) | `ACTIVE` |
-| `GET` | `/api/sap/generate-agent-script` | Bearer JWT + `/admin/settings` (`view`) | `ACTIVE` |
-| `POST` | `/api/sap/regenerate-ingest-token` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
-| `POST` | `/api/sap/sync-now` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
+| `GET` | `/api/sap/generate-agent-script` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/sap/regenerate-ingest-token` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/sap/sync-now` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
 | `GET` | `/api/external/qms/inbound-deliveries` | `X-API-Key` / Bearer (constant-time compare) | `ACTIVE` |
 | `GET` | `/api/users` | Bearer JWT + `/admin/users` (`view`) | `ACTIVE` |
 | `POST` | `/api/users` | Bearer JWT + `/admin/users` (`create`) | `ACTIVE` |
@@ -178,37 +182,39 @@ erDiagram
 | `POST` | `/api/users/{user_id}/reset-password` | Bearer JWT + `/admin/users` (`edit`) | `ACTIVE` |
 | `POST` | `/api/users/{user_id}/test-telegram` | Bearer JWT + `/admin/users` (`edit`) + `notification_rate_limiter` | `ACTIVE` |
 | `POST` | `/api/users/{user_id}/telegram-bind-token` | Bearer JWT + `/admin/users` (`edit`) | `ACTIVE` |
-| `GET` | `/api/groups` | Bearer JWT + (`/admin/groups` OR `/admin/users` OR `/admin/settings` `view`) | `ACTIVE` |
+| `GET` | `/api/groups` | Bearer JWT + (`/admin/groups` OR `/admin/users` `view`) | `ACTIVE` |
 | `POST` | `/api/groups` | Bearer JWT + `/admin/groups` (`create`) | `ACTIVE` |
 | `PUT` | `/api/groups/{group_id}` | Bearer JWT + `/admin/groups` (`edit`) | `ACTIVE` |
 | `DELETE` | `/api/groups/{group_id}` | Bearer JWT + `/admin/groups` (`delete`) | `ACTIVE` |
 | `GET` | `/api/menus` | Bearer JWT (`get_current_user`) | `ACTIVE` |
 | `GET` / `PUT` | `/api/auth-matrix` | Bearer JWT + `/admin/auth-matrix` (`view` / `edit`) | `ACTIVE` |
-| `GET` | `/api/settings` | Bearer JWT + `/admin/settings` (`view`) | `ACTIVE` |
-| `PUT` | `/api/settings` | Bearer JWT + `/admin/settings` (`edit`) + SSRF URL validation | `ACTIVE` |
-| `POST` | `/api/settings/sync-sap` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
-| `POST` | `/api/settings/test-email` | Bearer JWT + `/admin/settings` (`edit`) + `notification_rate_limiter` | `ACTIVE` |
-| `POST` | `/api/settings/test-pu-remind-email` | Bearer JWT + `/admin/settings` (`edit`) + `notification_rate_limiter` | `ACTIVE` |
-| `POST` | `/api/settings/send-pu-remind-email-now` | Bearer JWT + `/admin/settings` (`edit`) + `notification_rate_limiter` | `ACTIVE` |
-| `POST` | `/api/settings/purge-old-logs` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
-| `POST` | `/api/settings/test-telegram-group` | Bearer JWT + `/admin/settings` (`edit`) + `notification_rate_limiter` | `ACTIVE` |
-| `POST` | `/api/settings/test-telegram-morning-summary` | Bearer JWT + `/admin/settings` (`edit`) + `notification_rate_limiter` | `ACTIVE` |
-| `POST` | `/api/settings/test-telegram-inbound-dm` | Bearer JWT + `/admin/settings` (`edit`) + `notification_rate_limiter` | `ACTIVE` |
-| `POST` | `/api/settings/test-sap-connection` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
-| `POST` | `/api/settings/test-ad-connection` | Bearer JWT + `/admin/settings` (`edit`) + SSRF URL validation | `ACTIVE` |
-| `POST` | `/api/settings/regenerate-management-api-key` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
-| `GET` | `/api/settings/external-api-status` | Bearer JWT + `/admin/settings` (`view`) | `ACTIVE` |
-| `POST` | `/api/settings/regenerate-qms-api-key` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
-| `GET` / `PUT` | `/api/settings/ciam-sso` | Bearer JWT + `/admin/settings` (`view` / `edit`) + SSRF validation | `ACTIVE` |
-| `POST` | `/api/settings/ciam-sso/test-connection` | Bearer JWT + `/admin/settings` (`view`) + SSRF validation | `ACTIVE` |
-| `GET` / `PUT` | `/api/settings/ai` | Bearer JWT (`get_current_user` masked / `/admin/settings` `edit`) | `ACTIVE` |
-| `POST` | `/api/settings/ai/test` | Bearer JWT + `/admin/settings` (`view`) + SSRF validation | `ACTIVE` |
+| `GET` | `/api/settings` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `PUT` | `/api/settings` | Bearer JWT + `require_strict_admin` + SSRF URL validation | `ACTIVE` |
+| `POST` | `/api/settings/sync-sap` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/settings/test-email` | Bearer JWT + `require_strict_admin` + `notification_rate_limiter` | `ACTIVE` |
+| `POST` | `/api/settings/test-pu-remind-email` | Bearer JWT + `require_strict_admin` + `notification_rate_limiter` | `ACTIVE` |
+| `POST` | `/api/settings/send-pu-remind-email-now` | Bearer JWT + `require_strict_admin` + `notification_rate_limiter` | `ACTIVE` |
+| `POST` | `/api/settings/purge-old-logs` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/settings/test-telegram-group` | Bearer JWT + `require_strict_admin` + `notification_rate_limiter` | `ACTIVE` |
+| `POST` | `/api/settings/test-telegram-morning-summary` | Bearer JWT + `require_strict_admin` + `notification_rate_limiter` | `ACTIVE` |
+| `POST` | `/api/settings/test-telegram-inbound-dm` | Bearer JWT + `require_strict_admin` + `notification_rate_limiter` | `ACTIVE` |
+| `POST` | `/api/settings/test-sap-connection` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/settings/test-ad-connection` | Bearer JWT + `require_strict_admin` + SSRF URL validation | `ACTIVE` |
+| `POST` | `/api/settings/regenerate-management-api-key` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `GET` | `/api/settings/external-api-status` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/settings/regenerate-qms-api-key` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `GET` / `PUT` | `/api/settings/ciam-sso` | Bearer JWT + `require_strict_admin` + SSRF validation | `ACTIVE` |
+| `POST` | `/api/settings/ciam-sso/test-connection` | Bearer JWT + `require_strict_admin` + SSRF validation | `ACTIVE` |
+| `GET` | `/api/ai/status` | Bearer JWT (`get_current_user`, returns only `enabled`) | `ACTIVE` |
+| `GET` / `PUT` | `/api/settings/ai` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/settings/ai/test` | Bearer JWT + `require_strict_admin` + SSRF validation | `ACTIVE` |
 | `POST` | `/api/ai/chat` | Bearer JWT + `ai_chat_rate_limiter` + Read-Only/DLP Guard | `ACTIVE` |
-| `GET` | `/api/logs` | Bearer JWT + `/admin/logs` (`view`) (`page_size <= 100`) | `ACTIVE` |
+| `GET` | `/api/logs` | Bearer JWT + `/admin/logs` (`view`) (`page_size <= 100`, `event_id`, `severity`) | `ACTIVE` |
+| `GET` | `/api/logs/export` | Bearer JWT + `/admin/logs` (`view`) (`format=csv\|json\|cef`, declared before `/{log_id}`) | `ACTIVE` |
 | `GET` | `/api/logs/summary` | Bearer JWT + `/admin/logs` (`view`) | `ACTIVE` |
 | `GET` | `/api/logs/{log_id}` | Bearer JWT + `/admin/logs` (`view`) | `ACTIVE` |
 | `POST` | `/api/logs/trigger-qms-export` | Bearer JWT + `/admin/logs` (`edit`) + SSRF validation | `DEPRECATED` |
 | `POST` | `/api/telegram/webhook` | Public Telegram Bot Webhook | `ACTIVE` |
-| `GET` | `/api/telegram/webhook-info` | Bearer JWT + `/admin/settings` (`view`) | `ACTIVE` |
-| `POST` | `/api/telegram/register-webhook` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
-| `POST` | `/api/telegram/delete-webhook` | Bearer JWT + `/admin/settings` (`edit`) | `ACTIVE` |
+| `GET` | `/api/telegram/webhook-info` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/telegram/register-webhook` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
+| `POST` | `/api/telegram/delete-webhook` | Bearer JWT + `require_strict_admin` | `ACTIVE` |

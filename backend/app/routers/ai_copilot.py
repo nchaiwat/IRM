@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_permission
+from app.dependencies import get_current_user, require_strict_admin
 from app.models.system_setting import SystemSetting
 from app.models.user import User
 from app.services.ai_copilot_service import (
@@ -64,30 +64,30 @@ class AIChatRequest(BaseModel):
     messages: List[AIChatMessage]
 
 
-@router.get("/settings/ai")
-async def get_ai_settings_endpoint(
+@router.get("/ai/status")
+async def get_ai_widget_status(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ):
     """
-    Retrieve AI Copilot configuration.
-    - Enforces Section 11.2 Rule 1: `widget_enabled` is True ONLY when `ai_copilot_enabled` is True AND API Key / Endpoint is configured.
-    - Masks `ai_api_key` so the full key is never exposed.
+    Lightweight non-sensitive status check for the floating AI Copilot widget (CIAM v2.20.0 Section 17.1).
+    Returns ONLY {"enabled": bool} without exposing provider, model, key presence, or any configuration.
+    """
+    cfg = await get_ai_copilot_settings(db)
+    return {"enabled": bool(cfg["ai_copilot_enabled"])}
+
+
+@router.get("/settings/ai")
+async def get_ai_settings_endpoint(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_strict_admin)],
+):
+    """
+    Retrieve AI Copilot configuration (Strict Admin-Only per CIAM v2.20.0 Section 17.1).
+    Masks `ai_api_key` so the full key is never exposed.
     """
     cfg = await get_ai_copilot_settings(db, force_refresh=True)
     widget_ready = bool(cfg["ai_copilot_enabled"])
-
-    # Non-admin users only need widget visibility and basic model metadata
-    if not is_admin_user(current_user):
-        return {
-            "status": "success",
-            "enabled": widget_ready,
-            "ai_copilot_enabled": cfg["ai_copilot_enabled"],
-            "has_api_key": cfg["has_api_key"],
-            "provider": cfg["ai_provider"],
-            "model": cfg["ai_model"],
-            "allow_mcp_tools": cfg["ai_allow_mcp_tools"],
-        }
 
     return {
         "status": "success",
@@ -109,7 +109,7 @@ async def update_ai_settings_endpoint(
     body: AISettingsUpdateRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """
     Update AI Copilot settings dynamically in `system_settings` (Zero .env dependency).
@@ -209,7 +209,7 @@ async def update_ai_settings_endpoint(
 async def test_ai_connection_endpoint(
     body: Optional[AITestConnectionRequest],
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """
     Test connectivity and API Key validity with the selected AI Provider.

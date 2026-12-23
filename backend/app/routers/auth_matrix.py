@@ -19,8 +19,11 @@ from app.schemas.auth_matrix import (
     AuthMatrixCell,
     GroupMatrixRow,
 )
+from app.services.log_service import record_transaction_log
 
 router = APIRouter(prefix="/api/auth-matrix", tags=["Auth Matrix"])
+
+ADMIN_GROUP_NAMES = {"admin", "super_admin", "super admin"}
 
 
 @router.get("", response_model=list[GroupMatrixRow])
@@ -54,20 +57,21 @@ async def get_matrix_grid(
     rows: list[GroupMatrixRow] = []
     for g in groups:
         cells: list[AuthMatrixCell] = []
-        is_admin_group = g.name.lower() == "admin"
+        is_admin_group = (g.name or "").strip().lower() in ADMIN_GROUP_NAMES
 
         for m in menus:
             entry = entry_map.get((g.id, m.id))
+            is_settings_locked = m.path == "/admin/settings" and not is_admin_group
             cells.append(
                 AuthMatrixCell(
                     menu_id=m.id,
                     menu_name=m.name,
                     menu_path=m.path,
                     parent_id=m.parent_id,
-                    can_view=True if is_admin_group else (entry.can_view if entry else False),
-                    can_create=True if is_admin_group else (entry.can_create if entry else False),
-                    can_edit=True if is_admin_group else (entry.can_edit if entry else False),
-                    can_delete=True if is_admin_group else (entry.can_delete if entry else False),
+                    can_view=False if is_settings_locked else (True if is_admin_group else (entry.can_view if entry else False)),
+                    can_create=False if is_settings_locked else (True if is_admin_group else (entry.can_create if entry else False)),
+                    can_edit=False if is_settings_locked else (True if is_admin_group else (entry.can_edit if entry else False)),
+                    can_delete=False if is_settings_locked else (True if is_admin_group else (entry.can_delete if entry else False)),
                 )
             )
         rows.append(GroupMatrixRow(group_id=g.id, group_name=g.name, permissions=cells))
@@ -81,8 +85,23 @@ async def bulk_update_matrix(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(require_permission("/admin/auth-matrix", "edit"))],
 ):
-    """Bulk update permission matrix entries."""
+    """Bulk update permission matrix entries (hard-locks /admin/settings for non-Admin per CIAM v2.20.0)."""
+    groups_map = {
+        g.id: (g.name or "").strip().lower()
+        for g in (await db.execute(select(Group))).scalars().all()
+    }
+    settings_menu_ids = {
+        m.id for m in (await db.execute(select(Menu).where(Menu.path == "/admin/settings"))).scalars().all()
+    }
+
     for item in data.entries:
+        is_admin_group = groups_map.get(item.group_id, "") in ADMIN_GROUP_NAMES
+        force_deny = item.menu_id in settings_menu_ids and not is_admin_group
+        can_view = False if force_deny else item.can_view
+        can_create = False if force_deny else item.can_create
+        can_edit = False if force_deny else item.can_edit
+        can_delete = False if force_deny else item.can_delete
+
         stmt = select(AuthMatrix).where(
             AuthMatrix.group_id == item.group_id,
             AuthMatrix.menu_id == item.menu_id,
@@ -91,20 +110,30 @@ async def bulk_update_matrix(
         entry = result.scalar_one_or_none()
 
         if entry:
-            entry.can_view = item.can_view
-            entry.can_create = item.can_create
-            entry.can_edit = item.can_edit
-            entry.can_delete = item.can_delete
+            entry.can_view = can_view
+            entry.can_create = can_create
+            entry.can_edit = can_edit
+            entry.can_delete = can_delete
         else:
             entry = AuthMatrix(
                 group_id=item.group_id,
                 menu_id=item.menu_id,
-                can_view=item.can_view,
-                can_create=item.can_create,
-                can_edit=item.can_edit,
-                can_delete=item.can_delete,
+                can_view=can_view,
+                can_create=can_create,
+                can_edit=can_edit,
+                can_delete=can_delete,
             )
             db.add(entry)
 
     await db.commit()
+    await record_transaction_log(
+        category="system_audit",
+        action="update_auth_matrix",
+        status="success",
+        message=f"อัปเดตตารางสิทธิ์ (Auth Matrix) จำนวน {len(data.entries)} รายการ",
+        details={"entries_count": len(data.entries)},
+        triggered_by=f"user:{current_user.username}",
+        event_id=4728,
+        severity="HIGH",
+    )
     return {"message": f"Successfully updated {len(data.entries)} auth matrix entries"}

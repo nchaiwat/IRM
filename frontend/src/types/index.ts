@@ -179,6 +179,8 @@ export interface TransactionLogItem {
   action: string;
   status: string;
   ip_address?: string;
+  event_id?: number | null;
+  severity?: string;
   message: string;
   details?: string | null;
   records_count: number;

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.dependencies import get_current_user, get_effective_user_allowed_groups
+from app.dependencies import _is_admin_user, get_current_user, get_effective_user_allowed_groups
 from app.models.auth_matrix import AuthMatrix
 from app.models.group import Group
 from app.models.menu import Menu
@@ -591,10 +591,7 @@ async def get_me(
     )
     all_menus = (await db.execute(all_menus_stmt)).scalars().all()
 
-    is_admin_group = bool(
-        (current_user.username and current_user.username.lower() == "admin")
-        or (current_user.group and current_user.group.name.lower() == "admin")
-    )
+    is_admin_group = _is_admin_user(current_user)
 
     matrix_map = {}
     if current_user.group_id:
@@ -605,15 +602,16 @@ async def get_me(
     permissions: list[PermissionItem] = []
     for menu in all_menus:
         entry = matrix_map.get(menu.id)
+        is_restricted_settings = menu.path == "/admin/settings" and not is_admin_group
         permissions.append(
             PermissionItem(
                 menu_id=menu.id,
                 menu_name=menu.name,
                 menu_path=menu.path,
-                can_view=True if is_admin_group else (entry.can_view if entry else False),
-                can_create=True if is_admin_group else (entry.can_create if entry else False),
-                can_edit=True if is_admin_group else (entry.can_edit if entry else False),
-                can_delete=True if is_admin_group else (entry.can_delete if entry else False),
+                can_view=False if is_restricted_settings else (True if is_admin_group else (entry.can_view if entry else False)),
+                can_create=False if is_restricted_settings else (True if is_admin_group else (entry.can_create if entry else False)),
+                can_edit=False if is_restricted_settings else (True if is_admin_group else (entry.can_edit if entry else False)),
+                can_delete=False if is_restricted_settings else (True if is_admin_group else (entry.can_delete if entry else False)),
             )
         )
 

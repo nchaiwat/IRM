@@ -1,7 +1,7 @@
 # 🧠 IRM Project — MEMORY & WORKFLOW RULES
 
 > **บันทึกข้อตกลง กฎเหล็ก และบริบทสำคัญของระบบ IRM (Incoming Raw Material)**  
-> **อัปเดตล่าสุด:** 14 ธันวาคม 2026  
+> **อัปเดตล่าสุด:** 23 ธันวาคม 2026  
 > **Repository:** `https://github.com/nchaiwat/IRM` (Branch: `main`)  
 > **Production URL:** `https://irm.windowasia.com`  
 > **VPS Hostinger Path:** `/var/www/Irm`
@@ -151,7 +151,13 @@
 * `verify_central_management_access` อ่าน `x-ciam-origin-ip` -> `x-origin-ip` -> `x-forwarded-for` (`.split(",")[0].strip()`) และบังคับรวม `"157.173.219.153"` ไว้ใน `allowed_ips` เสมอ (พร้อมใช้ `network_ip` เมื่อ `X-Management-API-Key` ไม่ถูกต้อง)
 * `handle_sso_callback` บันทึก `ciam_origin_ip` (`157.173.219.153`) ลง `details["ip"]` และ `ip_address` สำหรับเหตุการณ์หลังยืนยัน JWKS (`login_success`, `auto_provision_user`, `account_deactivated`) และเก็บ IP เบราว์เซอร์ไว้ใน `details["browser_ip"]` ส่วน `toggle_break_glass_mode` อ่านผ่าน `_extract_request_ip(..., prefer_ciam_origin=True)` และต้องผ่านสิทธิ์ Admin (`/admin/settings`, `edit`)
 
-### 3.14 มาตรฐาน Central IAM Enterprise Integration v2.15.0–v2.18.0 (14 ธันวาคม 2026)
+### 3.14 มาตรฐาน Central IAM Enterprise Integration v2.15.0–v2.20.0 (23 ธันวาคม 2026)
+* **Strict Admin-Only Settings, Windows Event IDs & Spoke Log Ingestion (หมวด K — v2.20.0):**
+  * ล็อค `/api/settings/*`, webhook/agent/token controls, และ `/break-glass-toggle` ด้วย `require_strict_admin` (เฉพาะ `SUPER_ADMIN` / `ADMIN` — ตอบ `403` สำหรับ `AUDITOR`, `IT_HELPDESK`, และ User ทั่วไป) ส่วน `Auditor` ยังเข้าดู `/admin/settings/blueprint` และ `/api/v1/system/blueprint*` ได้ตามหมวด I
+  * แยก `GET /api/ai/status` (`{"enabled": bool}`) ให้ `SpokeCopilotWidget` ใช้งานโดยไม่เปิด `/api/settings/ai`
+  * เพิ่มคอลัมน์ `transaction_logs.event_id` & `severity`, สร้าง `event_taxonomy.py` (Windows Security Event IDs `4624`–`5603` + Secret Redaction), และ `ciam_log_shipper.py` ส่งเหตุการณ์ความปลอดภัยแบบ Fire-and-Forget ไปยัง `POST {ciam_base_url}/api/v1/logs/ingest` โดยใช้ `ciam_base_url` และ `management_api_key` เดิม
+  * อัปเกรด `logs.py` (`event_id`/`severity` filters + `GET /api/logs/export?format=csv|json|cef` ก่อน `/{log_id}`), หน้า `/admin/logs` (Expandable Row Drawer + Export `CSV`/`ECS JSON`/`CEF`), และ `"framework_version": "2.20.0"`
+* **Entry-Origin-Aware Logout & Strict Local Isolation (v2.19.0):** แยก `local` (กลับ Spoke `/login` เท่านั้น), `sso/direct` (`full_logout=1` กลับ Spoke `/login`), และ `sso/portal` (`return_to_portal=1` กลับ `/portal` เฉพาะเมื่อยังมี CIAM Session)
 * **OWASP API Security Top 10 (2023) & ThaiCERT Compliance (หมวด J — v2.18.0):**
   * **BOLA/BFLA/BOPLA:** Item-Group Ownership Check ใน `operation.py`/`history.py`, Cryptographic Token Ownership ใน `supplier_portal.py`, `require_permission` บน `groups.py`/`sap.py`/`operation.py`, `Auditor` Read-Only Guard, และ Mask Password Secrets ใน `GET /api/settings` (คง `management_api_key`, `qms_api_key`, `sap_ingest_token` ให้ Admin กดดู/Copy ได้ตามนโยบาย)
   * **Token Hygiene & Scoped Rate Limits:** `secrets.compare_digest` บน M2M/QMS/SAP Keys, `POST /api/users/telegram-bind-status` แทน `?token=`, Scoped Rate Limiters (`ai_chat`, `notification`, `auth_aux`, `portal`), Payload Cap `2 MB`/`10 MB` (`HTTP 413`), และ `logs.py` `page_size <= 100`

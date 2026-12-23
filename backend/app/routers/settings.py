@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.dependencies import get_current_user, require_permission
+from app.dependencies import require_strict_admin
 from app.models.system_setting import SystemSetting
 from app.models.transaction_log import TransactionLog
 from app.models.user import User
@@ -24,6 +24,7 @@ from app.services.ciam_config_service import (
     invalidate_ciam_cache,
     test_ciam_connection_sync,
 )
+from app.services.ciam_log_shipper import invalidate_shipper_cache
 from app.services.ai_copilot_service import invalidate_ai_cache, mask_ai_api_key
 from app.services.log_service import record_transaction_log
 from app.utils.bot_defense import enforce_rate_limit, notification_rate_limiter
@@ -55,7 +56,7 @@ class TestEmailRequest(BaseModel):
 @router.get("", response_model=list[SystemSettingResponse])
 async def get_all_settings(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Get all system settings (with encrypted keys masked in response)."""
     stmt = select(SystemSetting).order_by(SystemSetting.category.asc(), SystemSetting.id.asc())
@@ -87,11 +88,12 @@ async def get_all_settings(
 async def bulk_update_settings(
     data: SystemSettingsBulkUpdate,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Bulk update system settings by key."""
     is_prod = get_settings().APP_ENV.strip().lower() == "production"
     updated_count = 0
+    changed_keys: list[str] = []
     for item in data.settings:
         if item.key in MASKED_PASSWORD_KEYS and item.value and ("..." in item.value or "****" in item.value):
             continue
@@ -110,6 +112,8 @@ async def bulk_update_settings(
         setting = result.scalar_one_or_none()
 
         if setting:
+            if setting.value != item.value:
+                changed_keys.append(item.key)
             setting.value = item.value
             if item.description is not None:
                 setting.description = item.description
@@ -142,18 +146,31 @@ async def bulk_update_settings(
                 data_type=item.data_type or "string",
             )
             db.add(setting)
+            changed_keys.append(item.key)
             updated_count += 1
 
     await db.commit()
     invalidate_ciam_cache()
     invalidate_ai_cache()
+    invalidate_shipper_cache()
+    if changed_keys:
+        await record_transaction_log(
+            category="system_setting",
+            action="update_system_settings",
+            status="success",
+            message=f"แก้ไขการตั้งค่าระบบจำนวน {len(changed_keys)} รายการ",
+            details={"changed_fields": changed_keys},
+            triggered_by=f"user:{current_user.username}",
+            event_id=4719,
+            severity="MEDIUM",
+        )
     return {"message": f"Successfully updated {updated_count} settings"}
 
 
 @router.post("/sync-sap")
 async def manual_sync_sap_from_settings(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Manually trigger SAP B1 Open PO Sync (Runs SQL Query Report 8). Hosted in System Settings."""
     try:
@@ -171,7 +188,7 @@ async def manual_sync_sap_from_settings(
 async def test_email_sending(
     data: TestEmailRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Test send a test email to verify SMTP configuration."""
     enforce_rate_limit(notification_rate_limiter, f"email:{current_user.username}")
@@ -248,7 +265,7 @@ async def test_email_sending(
 async def test_pu_remind_email(
     data: TestEmailRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Manually test triggering the Daily PU Reminder Email with 2-Sheet Excel attachment."""
     enforce_rate_limit(notification_rate_limiter, f"email:{current_user.username}")
@@ -285,7 +302,7 @@ async def test_pu_remind_email(
 @router.post("/send-pu-remind-email-now")
 async def send_pu_remind_email_now(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """
     Manually triggers sending the Daily PU Reminder Email with 2-Sheet Excel attachment
@@ -328,7 +345,7 @@ async def send_pu_remind_email_now(
 @router.post("/purge-old-logs")
 async def purge_old_logs_now(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
     days: Optional[int] = None,
 ):
     """
@@ -378,7 +395,7 @@ async def purge_old_logs_now(
 @router.post("/test-telegram-group")
 async def test_telegram_group(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Send a test message to the configured Telegram Group."""
     enforce_rate_limit(notification_rate_limiter, f"tg:{current_user.username}")
@@ -414,7 +431,7 @@ async def test_telegram_group(
 @router.post("/test-telegram-morning-summary")
 async def test_telegram_morning_summary(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Manually test triggering the Daily 08:00 AM Morning Summary Telegram message."""
     enforce_rate_limit(notification_rate_limiter, f"tg:{current_user.username}")
@@ -441,7 +458,7 @@ class TestTelegramInboundDMRequest(BaseModel):
 async def test_telegram_inbound_dm(
     data: TestTelegramInboundDMRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Manually test triggering the Daily Inbound Telegram DM simulation."""
     enforce_rate_limit(notification_rate_limiter, f"tg:{current_user.username}")
@@ -489,7 +506,7 @@ async def test_telegram_inbound_dm(
 @router.post("/test-sap-connection")
 async def test_sap_connection(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Test SQL connection to SAP B1 Server (wa-dbs2.wa.net)."""
     settings_rows = (await db.execute(select(SystemSetting).where(SystemSetting.category == "sap"))).scalars().all()
@@ -550,7 +567,7 @@ class TestADRequest(BaseModel):
 async def test_ad_connection(
     data: TestADRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Test user authentication against Active Directory (AD Gateway)."""
     from app.services.ad_service import verify_ad_credentials
@@ -612,7 +629,7 @@ async def test_ad_connection(
 @router.post("/regenerate-management-api-key")
 async def regenerate_management_api_key(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Generate a new secure Secret Key for Central Identity Management API."""
     import secrets
@@ -634,13 +651,24 @@ async def regenerate_management_api_key(
         db.add(setting)
 
     await db.commit()
+    invalidate_shipper_cache()
+    await record_transaction_log(
+        category="system_setting",
+        action="regenerate_management_api_key",
+        status="warning",
+        message="สร้าง Management API Key ใหม่สำหรับ Central Identity Management API",
+        details={"key_name": "management_api_key"},
+        triggered_by=f"user:{current_user.username}",
+        event_id=4719,
+        severity="MEDIUM",
+    )
     return {"management_api_key": new_token, "message": "สร้าง Management API Key ใหม่สำเร็จ"}
 
 
 @router.get("/external-api-status")
 async def get_external_api_status(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """
     Returns real-time status, health, endpoints, authentication details,
@@ -721,7 +749,7 @@ async def get_external_api_status(
 @router.post("/regenerate-qms-api-key")
 async def regenerate_qms_api_key(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """Generate a new secure Secret Key for QMS Integration API."""
     import secrets
@@ -743,6 +771,16 @@ async def regenerate_qms_api_key(
         db.add(setting)
 
     await db.commit()
+    await record_transaction_log(
+        category="system_setting",
+        action="regenerate_qms_api_key",
+        status="warning",
+        message="สร้าง QMS API Key ใหม่สำหรับระบบเชื่อมต่อ QMS",
+        details={"key_name": "qms_api_key"},
+        triggered_by=f"user:{current_user.username}",
+        event_id=4719,
+        severity="MEDIUM",
+    )
     return {"qms_api_key": new_token, "message": "สร้าง QMS API Key ใหม่สำเร็จ"}
 
 
@@ -780,7 +818,7 @@ class CiamTestConnectionRequest(BaseModel):
 @router.get("/ciam-sso")
 async def get_ciam_sso_settings(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """
     Retrieve Central IAM SSO runtime configuration with masked client secret.
@@ -823,7 +861,7 @@ async def update_ciam_sso_settings(
     body: CiamSsoSettingsUpdateRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "edit"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
 ):
     """
     Update Central IAM SSO configuration dynamically at runtime.
@@ -904,6 +942,7 @@ async def update_ciam_sso_settings(
 
     await db.commit()
     invalidate_ciam_cache()
+    invalidate_shipper_cache()
 
     # Record ISO 27001 Audit Log (CFG-01)
     if changed_fields:
@@ -942,7 +981,7 @@ async def update_ciam_sso_settings(
 @router.post("/ciam-sso/test-connection")
 async def test_ciam_connection_endpoint(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_permission("/admin/settings", "view"))],
+    current_user: Annotated[User, Depends(require_strict_admin)],
     body: Optional[CiamTestConnectionRequest] = None,
 ):
     """

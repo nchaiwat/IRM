@@ -23,6 +23,14 @@ class TransactionLog(Base):
         default="127.0.0.1 (SYSTEM)",
         server_default="127.0.0.1 (SYSTEM)",
     )
+    event_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    severity: Mapped[str] = mapped_column(
+        String(20),
+        index=True,
+        nullable=False,
+        default="INFO",
+        server_default="INFO",
+    )
     message: Mapped[str] = mapped_column(String(500), nullable=False)
     details: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON or text detail (e.g. error trace, payload, response)
     records_count: Mapped[int] = mapped_column(Integer, default=0)

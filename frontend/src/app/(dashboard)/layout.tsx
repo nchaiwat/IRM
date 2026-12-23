@@ -108,11 +108,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   }, [user]);
 
-  // Check if current route is authorized for this user
+  // Check if current route is authorized for this user (CIAM v2.20.0 Strict Admin-Only Settings)
   const isAuthorized = useMemo(() => {
     if (!user) return false;
-    if (user.group_name?.toLowerCase() === 'admin') return true;
+    const uname = (user.username || '').toLowerCase();
+    const gname = (user.group_name || '').toLowerCase();
+    const isStrictAdmin = uname === 'admin' || ['admin', 'super_admin', 'super admin'].includes(gname);
+    const isAuditor = gname === 'auditor';
+
+    if (isStrictAdmin) return true;
     if (!pathname || pathname === '/') return true;
+
+    // Auditor may view System Blueprint under /admin/settings/blueprint (Section 15.2)
+    if (pathname === '/admin/settings/blueprint' || pathname.startsWith('/admin/settings/blueprint/')) {
+      return isAuditor;
+    }
+
+    // All other /admin/settings routes are strictly Admin-only (Section 17.1)
+    if (pathname === '/admin/settings' || pathname.startsWith('/admin/settings/')) {
+      return false;
+    }
 
     // Check if the current pathname matches a menu in user permissions
     const matchingPerm = user.permissions.find(

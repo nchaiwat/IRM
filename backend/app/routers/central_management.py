@@ -464,6 +464,8 @@ async def update_account_status(
         },
         triggered_by=f"central_service:{payload.updated_by}",
         ip_address=client_ip,
+        event_id=4722 if payload.is_active else 4725,
+        severity="LOW" if payload.is_active else "HIGH",
     )
 
     return UpdateAccountStatusResponse(
