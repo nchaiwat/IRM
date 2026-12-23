@@ -41,7 +41,7 @@ flowchart TD
 All integration credentials and runtime switches are stored dynamically in `system_settings` (not hardcoded in `.env` for CIAM/AI):
 
 - **Database & JWT Env Vars:** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `JWT_SECRET_KEY`, `APP_BASE_URL`, `BACKEND_URL`, `FRONTEND_URL`
-- **Central IAM (`central_iam`):** `ciam_base_url`, `ciam_client_id`, `ciam_client_secret`, `ciam_sso_enabled`, `ciam_break_glass_active`, `ciam_ad_gateway_url`, `ciam_auto_provision_group`, `ciam_session_ttl_minutes`, `ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`, `ciam_allowed_ips`
+- **Central IAM (`central_iam`):** `ciam_base_url`, `ciam_client_id`, `ciam_client_secret`, `ciam_sso_enabled`, `ciam_log_shipping_enabled`, `ciam_break_glass_active`, `ciam_ad_gateway_url`, `ciam_auto_provision_group`, `ciam_session_ttl_minutes`, `ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`, `ciam_allowed_ips`
 - **Directory M2M (`integration`):** `management_api_key`, `management_allowed_ips`, `qms_api_key`
 - **SAP B1 (`sap`):** `sap_host`, `sap_port`, `sap_database`, `sap_user`, `sap_password`, `sap_ingest_token`
 - **AI Copilot (`ai_copilot`):** `ai_copilot_enabled`, `ai_provider`, `ai_model`, `ai_api_key`, `ai_base_url`, `ai_system_prompt`, `ai_allow_mcp_tools`

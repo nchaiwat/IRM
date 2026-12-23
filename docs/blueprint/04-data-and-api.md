@@ -205,6 +205,7 @@ erDiagram
 | `POST` | `/api/settings/regenerate-qms-api-key` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
 | `GET` / `PUT` | `/api/settings/ciam-sso` | Bearer JWT + `require_strict_admin` + SSRF validation | `ACTIVE` |
 | `POST` | `/api/settings/ciam-sso/test-connection` | Bearer JWT + `require_strict_admin` + SSRF validation | `ACTIVE` |
+| `POST` | `/api/settings/ciam-sso/test-log-ingest` | Bearer JWT + `require_strict_admin` + SSRF validation | `ACTIVE` |
 | `GET` | `/api/ai/status` | Bearer JWT (`get_current_user`, returns only `enabled`) | `ACTIVE` |
 | `GET` / `PUT` | `/api/settings/ai` | Bearer JWT + `require_strict_admin` | `ACTIVE` |
 | `POST` | `/api/settings/ai/test` | Bearer JWT + `require_strict_admin` + SSRF validation | `ACTIVE` |

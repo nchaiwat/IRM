@@ -139,6 +139,7 @@ export default function SettingsPage() {
     ciam_client_secret?: string;
     ciam_client_secret_masked: string;
     ciam_sso_enabled: boolean;
+    ciam_log_shipping_enabled: boolean;
     ciam_break_glass_active: boolean;
     ciam_ad_gateway_url: string;
     ciam_auto_provision_group: string;
@@ -153,6 +154,7 @@ export default function SettingsPage() {
     ciam_client_secret: '',
     ciam_client_secret_masked: 'sec_****2026',
     ciam_sso_enabled: true,
+    ciam_log_shipping_enabled: true,
     ciam_break_glass_active: false,
     ciam_ad_gateway_url: 'http://192.168.12.11:3100',
     ciam_auto_provision_group: 'PU User',
@@ -174,6 +176,14 @@ export default function SettingsPage() {
     message?: string;
   } | null>(null);
   const [togglingBreakGlass, setTogglingBreakGlass] = useState(false);
+  const [testingLogIngest, setTestingLogIngest] = useState(false);
+  const [logIngestTestResult, setLogIngestTestResult] = useState<{
+    status: string;
+    http_status?: number;
+    latency_ms?: number;
+    endpoint?: string;
+    message?: string;
+  } | null>(null);
   const [groupList, setGroupList] = useState<{ id: number; name: string }[]>([]);
   const [savingCiam, setSavingCiam] = useState(false);
 
@@ -331,12 +341,14 @@ export default function SettingsPage() {
         setCiamSettings((prev) => ({
           ...prev,
           ...res.data.settings,
+          ciam_log_shipping_enabled: res.data.settings.ciam_log_shipping_enabled !== false,
           ciam_idle_timeout_minutes: res.data.settings.ciam_idle_timeout_minutes ?? 30,
           ciam_idle_warning_seconds: res.data.settings.ciam_idle_warning_seconds ?? 60,
         }));
         setSettings((prev) => ({
           ...prev,
           ciam_sso_enabled: res.data.settings.ciam_sso_enabled ? 'true' : 'false',
+          ciam_log_shipping_enabled: res.data.settings.ciam_log_shipping_enabled !== false ? 'true' : 'false',
           ciam_break_glass_active: res.data.settings.ciam_break_glass_active ? 'true' : 'false',
         }));
       }
@@ -372,6 +384,24 @@ export default function SettingsPage() {
     }
   };
 
+  const handleTestCiamLogIngest = async () => {
+    setTestingLogIngest(true);
+    setLogIngestTestResult(null);
+    try {
+      const res = await api.post('/api/settings/ciam-sso/test-log-ingest', {
+        ciam_base_url: ciamSettings.ciam_base_url,
+      });
+      setLogIngestTestResult(res.data);
+    } catch (err: any) {
+      setLogIngestTestResult({
+        status: 'failed',
+        message: err.response?.data?.detail || err.message || 'ทดสอบส่ง Log ไปยัง Central IAM ล้มเหลว',
+      });
+    } finally {
+      setTestingLogIngest(false);
+    }
+  };
+
   const handleSaveCiamSettings = async () => {
     setSavingCiam(true);
     setMessage(null);
@@ -380,6 +410,7 @@ export default function SettingsPage() {
         ciam_base_url: ciamSettings.ciam_base_url,
         ciam_client_id: ciamSettings.ciam_client_id,
         ciam_sso_enabled: ciamSettings.ciam_sso_enabled,
+        ciam_log_shipping_enabled: ciamSettings.ciam_log_shipping_enabled,
         ciam_break_glass_active: ciamSettings.ciam_break_glass_active,
         ciam_ad_gateway_url: ciamSettings.ciam_ad_gateway_url,
         ciam_auto_provision_group: ciamSettings.ciam_auto_provision_group,
@@ -396,12 +427,14 @@ export default function SettingsPage() {
         setCiamSettings((prev) => ({
           ...prev,
           ...res.data.settings,
+          ciam_log_shipping_enabled: res.data.settings.ciam_log_shipping_enabled !== false,
           ciam_idle_timeout_minutes: res.data.settings.ciam_idle_timeout_minutes ?? 30,
           ciam_idle_warning_seconds: res.data.settings.ciam_idle_warning_seconds ?? 60,
         }));
         setSettings((prev) => ({
           ...prev,
           ciam_sso_enabled: res.data.settings.ciam_sso_enabled ? 'true' : 'false',
+          ciam_log_shipping_enabled: res.data.settings.ciam_log_shipping_enabled !== false ? 'true' : 'false',
           ciam_break_glass_active: res.data.settings.ciam_break_glass_active ? 'true' : 'false',
         }));
       }
@@ -2269,6 +2302,84 @@ export default function SettingsPage() {
               />
               <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
             </label>
+          </div>
+
+          {/* Centralized CIAM Log Shipping Switch & Test (v2.20.0) */}
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-slate-900">
+                    ส่ง Audit & Security Logs ไปยัง Central IAM อัตโนมัติ (CIAM Log Ingestion — v2.20.0)
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                      ciamSettings.ciam_log_shipping_enabled
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border-slate-300'
+                    }`}
+                  >
+                    {ciamSettings.ciam_log_shipping_enabled ? 'Active' : 'Paused'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  ส่งเหตุการณ์ความปลอดภัย/สิทธิ์/นโยบาย (Event ID <code className="font-mono">4624–5602</code>) แบบ Non-blocking ไปยัง{' '}
+                  <code className="font-mono text-slate-800">{(ciamSettings.ciam_base_url || 'https://ciam.windowasia.com').replace(/\/+$/, '')}/api/v1/logs/ingest</code>{' '}
+                  โดยใช้ Management API Key จาก Section 7 และ Mask คีย์ลับอัตโนมัติ
+                </p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+                <button
+                  type="button"
+                  onClick={handleTestCiamLogIngest}
+                  disabled={testingLogIngest}
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                >
+                  {testingLogIngest ? (
+                    <div className="w-3.5 h-3.5 border-2 border-slate-600 border-t-transparent rounded-full animate-spin"></div>
+                  ) : (
+                    <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  )}
+                  <span>{testingLogIngest ? 'กำลังทดสอบ...' : 'ทดสอบส่ง Log'}</span>
+                </button>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={ciamSettings.ciam_log_shipping_enabled}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setCiamSettings((prev) => ({ ...prev, ciam_log_shipping_enabled: val }));
+                      setSettings((prev) => ({ ...prev, ciam_log_shipping_enabled: val ? 'true' : 'false' }));
+                    }}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
+            </div>
+            {logIngestTestResult && (
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] font-medium flex items-center justify-between gap-2 ${
+                  logIngestTestResult.status === 'connected'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {logIngestTestResult.status === 'connected' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{logIngestTestResult.message}</span>
+                </div>
+                {typeof logIngestTestResult.latency_ms === 'number' && (
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/80 border border-current/20 shrink-0">
+                    {logIngestTestResult.latency_ms} ms
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Break-Glass Emergency Control Panel (ISO 27001) */}

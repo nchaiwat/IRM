@@ -327,6 +327,7 @@ async def seed_data():
                 ("ciam_client_id", "irm-spoke-client", "Central IAM OIDC Client ID", "central_iam", "string"),
                 ("ciam_client_secret", "sec_irm_oauth_secret_2026", "Central IAM OIDC Client Secret", "central_iam", "encrypted"),
                 ("ciam_sso_enabled", "true", "สวิตช์หลักเปิด/ปิดการเข้าใช้งานด้วย Central IAM SSO", "central_iam", "boolean"),
+                ("ciam_log_shipping_enabled", "true", "เปิด/ปิดการส่ง Audit & Security Logs ไปยัง Central IAM (/api/v1/logs/ingest) อัตโนมัติ", "central_iam", "boolean"),
                 ("ciam_break_glass_active", "false", "โหมดปลดระบบฉุกเฉิน (สลับไปล็อกอินตรงด้วย AD Gateway หรือ Local)", "central_iam", "boolean"),
                 ("ciam_ad_gateway_url", "http://192.168.12.11:3100", "URL เซิร์ฟเวอร์ AD Gateway ภายในองค์กรสำหรับโหมดฉุกเฉิน", "central_iam", "string"),
                 ("ciam_auto_provision_group", "PU User", "กลุ่มสิทธิ์เริ่มต้นสำหรับพนักงานใหม่ที่ล็อกอินผ่าน SSO ครั้งแรก", "central_iam", "string"),

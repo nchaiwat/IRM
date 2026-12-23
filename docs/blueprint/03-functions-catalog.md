@@ -29,7 +29,7 @@
 | :--- | :--- | :--- |
 | `ciam_config_service.py` | `CIAM_FRAMEWORK_VERSION` (`2.20.0`), `get_ciam_settings`, `invalidate_ciam_cache`, `test_ciam_connection_sync` | Dynamic CIAM config cache from `system_settings` (Zero `.env`) + SSRF-guarded discovery/JWKS check |
 | `event_taxonomy.py` | `resolve_event_metadata`, `redact_sensitive_data`, `should_ship_to_ciam` | Windows-aligned numeric Event IDs (`4624`–`5603`), severity mapping, and recursive secret redaction |
-| `ciam_log_shipper.py` | `ship_transaction_log_to_ciam`, `schedule_ciam_log_ship`, `invalidate_shipper_cache` | Non-blocking best-effort shipping to `POST /api/v1/logs/ingest` (`timeout=2.5s`, `follow_redirects=False`, SSRF-guarded) |
+| `ciam_log_shipper.py` | `ship_transaction_log_to_ciam`, `schedule_ciam_log_ship`, `test_ciam_log_ingest`, `invalidate_shipper_cache` | Non-blocking best-effort shipping (`ciam_log_shipping_enabled`) & diagnostic test (`5504`) to `POST /api/v1/logs/ingest` (`follow_redirects=False`, SSRF-guarded) |
 | `ciam_sso_client.py` | `CiamSsoClient` (`generate_pkce`, `get_authorize_url`, `exchange_code_for_tokens`, `verify_id_token`) | OIDC PKCE client + JWKS RS256 verification (`iss`, `aud`, `exp`) with `NoRedirectHandler` |
 | `session_activity_service.py` | `touch_session_activity`, `revoke_user_sessions`, `check_and_slide_session` | Redis + memory fallback sliding idle timeout & instant revocation |
 | `log_service.py` | `record_transaction_log`, `_resolve_log_ip` | Mandatory `ip_address`, `event_id`, `severity` audit logging + non-blocking CIAM shipping |

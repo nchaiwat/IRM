@@ -34,6 +34,7 @@ CIAM_DEFAULTS = {
     "ciam_client_id": "irm-spoke-client",
     "ciam_client_secret": "sec_irm_oauth_secret_2026",
     "ciam_sso_enabled": True,
+    "ciam_log_shipping_enabled": True,
     "ciam_break_glass_active": False,
     "ciam_ad_gateway_url": "http://192.168.12.11:3100",
     "ciam_auto_provision_group": "PU User",
@@ -71,6 +72,8 @@ async def get_ciam_settings(db: AsyncSession, force_refresh: bool = False) -> Di
     for row in rows:
         val = row.value
         if row.key == "ciam_sso_enabled":
+            config[row.key] = str(val).lower() in ("true", "1", "yes")
+        elif row.key == "ciam_log_shipping_enabled":
             config[row.key] = str(val).lower() in ("true", "1", "yes")
         elif row.key == "ciam_break_glass_active":
             config[row.key] = str(val).lower() in ("true", "1", "yes")

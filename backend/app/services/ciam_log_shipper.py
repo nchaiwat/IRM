@@ -6,6 +6,7 @@ Reuses existing `ciam_base_url` and `management_api_key` from `system_settings` 
 """
 
 import asyncio
+from datetime import datetime, timezone
 import json
 import logging
 import time
@@ -26,7 +27,7 @@ SPOKE_APP_CODE = "irm"
 SHIP_TIMEOUT_SECONDS = 2.5
 _CONFIG_CACHE_TTL = 60.0
 
-_cached_shipper_cfg: tuple[str, str] | None = None
+_cached_shipper_cfg: tuple[str, str, bool] | None = None
 _cached_at: float = 0.0
 
 
@@ -37,28 +38,30 @@ def invalidate_shipper_cache() -> None:
     _cached_at = 0.0
 
 
-async def _get_shipper_config() -> tuple[str, str]:
-    """Load (ciam_base_url, management_api_key) dynamically from system_settings with 60s in-memory cache."""
+async def _get_shipper_config(force_refresh: bool = False) -> tuple[str, str, bool]:
+    """Load (ciam_base_url, management_api_key, enabled) dynamically from system_settings."""
     global _cached_shipper_cfg, _cached_at
     now = time.time()
-    if _cached_shipper_cfg is not None and (now - _cached_at < _CONFIG_CACHE_TTL):
+    if not force_refresh and _cached_shipper_cfg is not None and (now - _cached_at < _CONFIG_CACHE_TTL):
         return _cached_shipper_cfg
 
     try:
         async with AsyncSessionLocal() as session:
             stmt = select(SystemSetting).where(
-                SystemSetting.key.in_(["ciam_base_url", "management_api_key"])
+                SystemSetting.key.in_(["ciam_base_url", "management_api_key", "ciam_log_shipping_enabled"])
             )
             rows = (await session.execute(stmt)).scalars().all()
             s_map = {r.key: (r.value or "").strip() for r in rows}
             base_url = s_map.get("ciam_base_url", "").rstrip("/")
             api_key = s_map.get("management_api_key", "")
-            _cached_shipper_cfg = (base_url, api_key)
+            raw_enabled = s_map.get("ciam_log_shipping_enabled")
+            enabled = True if raw_enabled is None or raw_enabled == "" else raw_enabled.lower() in ("true", "1", "yes")
+            _cached_shipper_cfg = (base_url, api_key, enabled)
             _cached_at = now
             return _cached_shipper_cfg
     except Exception as exc:
         logger.debug("CIAM log shipper config load skipped: %s", exc)
-        return ("", "")
+        return ("", "", False)
 
 
 def _parse_and_redact_details(details_raw: Any) -> dict[str, Any]:
@@ -89,8 +92,8 @@ async def ship_transaction_log_to_ciam(log_snapshot: dict[str, Any]) -> None:
     Strictly non-blocking best-effort: never raises exceptions into caller flows.
     """
     try:
-        base_url, api_key = await _get_shipper_config()
-        if not base_url or not api_key:
+        base_url, api_key, enabled = await _get_shipper_config()
+        if not enabled or not base_url or not api_key:
             return
 
         is_prod = get_settings().APP_ENV.strip().lower() == "production"
@@ -134,6 +137,91 @@ async def ship_transaction_log_to_ciam(log_snapshot: dict[str, Any]) -> None:
                 )
     except Exception as exc:
         logger.debug("CIAM log shipping skipped/failed (best-effort): %s", exc)
+
+
+async def test_ciam_log_ingest(
+    base_url_override: str | None = None,
+    actor_username: str = "admin",
+    client_ip: str = "127.0.0.1",
+) -> dict[str, Any]:
+    """
+    Send a single diagnostic event (event_id 5504) to Central IAM POST /api/v1/logs/ingest
+    and return HTTP status, latency, and Thai feedback for the Admin Settings UI.
+    """
+    base_url, api_key, _ = await _get_shipper_config(force_refresh=True)
+    target_base = (base_url_override or base_url or "").strip().rstrip("/")
+    if not target_base:
+        return {
+            "status": "failed",
+            "message": "ยังไม่ได้ระบุ Central IAM Base URL",
+        }
+    if not api_key:
+        return {
+            "status": "failed",
+            "message": "ยังไม่ได้ตั้งค่า Management API Key (Section 7)",
+        }
+
+    is_prod = get_settings().APP_ENV.strip().lower() == "production"
+    try:
+        validated_base = validate_outbound_url(target_base, allow_private_intranet=not is_prod).rstrip("/")
+    except ValueError as url_err:
+        return {
+            "status": "failed",
+            "message": f"URL ไม่ผ่านการตรวจสอบความปลอดภัย: {url_err}",
+        }
+
+    ingest_url = f"{validated_base}/api/v1/logs/ingest"
+    test_event = {
+        "event_id": 5504,
+        "action_type": "SPOKE_LOG_INGEST_TEST",
+        "severity": "INFO",
+        "actor_username": actor_username,
+        "target_username": None,
+        "status": "SUCCESS",
+        "reason": f"ทดสอบการส่ง Audit Log จาก IRM ไปยัง Central IAM โดย '{actor_username}'",
+        "ip_address": client_ip or "127.0.0.1",
+        "external_event_id": f"irm-test-{int(time.time() * 1000)}",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "details": {"source": "system_settings_test", "app_code": SPOKE_APP_CODE},
+    }
+
+    start = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+            resp = await client.post(
+                ingest_url,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Spoke-App-Code": SPOKE_APP_CODE,
+                    "X-Management-API-Key": api_key,
+                },
+                json={"app_code": SPOKE_APP_CODE, "events": [test_event]},
+            )
+        elapsed_ms = int((time.perf_counter() - start) * 1000)
+        if 200 <= resp.status_code < 300:
+            return {
+                "status": "connected",
+                "http_status": resp.status_code,
+                "latency_ms": elapsed_ms,
+                "endpoint": ingest_url,
+                "message": f"ส่ง Log ทดสอบไปยัง Central IAM สำเร็จ (HTTP {resp.status_code}, {elapsed_ms} ms)",
+            }
+        snippet = (resp.text or "").strip().replace("\n", " ")[:200]
+        return {
+            "status": "failed",
+            "http_status": resp.status_code,
+            "latency_ms": elapsed_ms,
+            "endpoint": ingest_url,
+            "message": f"Central IAM ตอบกลับ HTTP {resp.status_code}: {snippet or 'ไม่สามารถส่ง Log ได้'}",
+        }
+    except Exception as exc:
+        elapsed_ms = int((time.perf_counter() - start) * 1000)
+        return {
+            "status": "failed",
+            "latency_ms": elapsed_ms,
+            "endpoint": ingest_url,
+            "message": f"ไม่สามารถเชื่อมต่อไปยัง {ingest_url}: {exc}",
+        }
 
 
 def schedule_ciam_log_ship(log_snapshot: dict[str, Any]) -> None:

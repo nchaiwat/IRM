@@ -52,7 +52,7 @@
 - [x] **Step 10: มาตรฐาน Enterprise Central IAM v2.19.0–v2.20.0 (23/12/2026)**
   - [x] **v2.19.0:** Entry-Origin-Aware Logout (`local` vs `sso/direct` vs `sso/portal`) & Strict Local Isolation (`1fb5f0d`)
   - [x] **หมวด K ข้อ 17.1:** Strict Admin-Only Settings Visibility & RBAC (`require_strict_admin` + Hard-hide `/admin/settings` + `GET /api/ai/status` สำหรับ `SpokeCopilotWidget`, คงสิทธิ์ `Auditor` บน Blueprint)
-  - [x] **หมวด K ข้อ 17.2–17.4:** `transaction_logs.event_id` & `severity` + `event_taxonomy.py` (Windows-aligned Event IDs `4624`–`5603` + Secret Redaction) + `ciam_log_shipper.py` (Non-blocking `POST /api/v1/logs/ingest`) + เติม Audit Logs ที่ขาด (`users.py`, `settings.py`, `sap.py`, `auth_matrix.py`)
+  - [x] **หมวด K ข้อ 17.2–17.4:** `transaction_logs.event_id` & `severity` + `event_taxonomy.py` (Windows-aligned Event IDs `4624`–`5603` + Secret Redaction) + `ciam_log_shipper.py` (Non-blocking `POST /api/v1/logs/ingest`) + สวิตช์ `ciam_log_shipping_enabled` & ปุ่มทดสอบ (`POST /api/settings/ciam-sso/test-log-ingest`) ใน Section 6 + เติม Audit Logs ที่ขาด (`users.py`, `settings.py`, `sap.py`, `auth_matrix.py`)
   - [x] **หมวด K ข้อ 17.5:** `GET /api/logs/export?format=csv|json|cef` + Expandable Row Drawer & `Event ID`/`Severity` Filters บน `/admin/logs` + `CIAM_FRAMEWORK_VERSION = "2.20.0"`
 - [x] พร้อม Git Commit & Push เพื่อ Deploy ขึ้น VPS Hostinger (`/var/www/Irm`)
 

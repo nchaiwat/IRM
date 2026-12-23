@@ -24,10 +24,10 @@ from app.services.ciam_config_service import (
     invalidate_ciam_cache,
     test_ciam_connection_sync,
 )
-from app.services.ciam_log_shipper import invalidate_shipper_cache
+from app.services.ciam_log_shipper import invalidate_shipper_cache, test_ciam_log_ingest
 from app.services.ai_copilot_service import invalidate_ai_cache, mask_ai_api_key
 from app.services.log_service import record_transaction_log
-from app.utils.bot_defense import enforce_rate_limit, notification_rate_limiter
+from app.utils.bot_defense import enforce_rate_limit, extract_client_ip, notification_rate_limiter
 from app.utils.url_guard import validate_outbound_url
 
 router = APIRouter(prefix="/api/settings", tags=["System Settings"])
@@ -802,6 +802,7 @@ class CiamSsoSettingsUpdateRequest(BaseModel):
     ciam_client_id: Optional[str] = None
     ciam_client_secret: Optional[str] = None
     ciam_sso_enabled: Optional[bool] = None
+    ciam_log_shipping_enabled: Optional[bool] = None
     ciam_break_glass_active: Optional[bool] = None
     ciam_ad_gateway_url: Optional[str] = None
     ciam_auto_provision_group: Optional[str] = None
@@ -844,6 +845,7 @@ async def get_ciam_sso_settings(
             "ciam_client_id": cfg["ciam_client_id"],
             "ciam_client_secret_masked": mask_secret(cfg.get("ciam_client_secret")),
             "ciam_sso_enabled": cfg["ciam_sso_enabled"],
+            "ciam_log_shipping_enabled": cfg["ciam_log_shipping_enabled"],
             "ciam_break_glass_active": cfg["ciam_break_glass_active"],
             "ciam_ad_gateway_url": cfg["ciam_ad_gateway_url"],
             "ciam_auto_provision_group": cfg["ciam_auto_provision_group"],
@@ -888,6 +890,8 @@ async def update_ciam_sso_settings(
             updates["ciam_client_secret"] = val
     if body.ciam_sso_enabled is not None:
         updates["ciam_sso_enabled"] = "true" if body.ciam_sso_enabled else "false"
+    if body.ciam_log_shipping_enabled is not None:
+        updates["ciam_log_shipping_enabled"] = "true" if body.ciam_log_shipping_enabled else "false"
     if body.ciam_break_glass_active is not None:
         updates["ciam_break_glass_active"] = "true" if body.ciam_break_glass_active else "false"
     if body.ciam_ad_gateway_url is not None:
@@ -967,6 +971,7 @@ async def update_ciam_sso_settings(
             "ciam_client_id": refreshed["ciam_client_id"],
             "ciam_client_secret_masked": mask_secret(refreshed.get("ciam_client_secret")),
             "ciam_sso_enabled": refreshed["ciam_sso_enabled"],
+            "ciam_log_shipping_enabled": refreshed["ciam_log_shipping_enabled"],
             "ciam_break_glass_active": refreshed["ciam_break_glass_active"],
             "ciam_ad_gateway_url": refreshed["ciam_ad_gateway_url"],
             "ciam_auto_provision_group": refreshed["ciam_auto_provision_group"],
@@ -1001,4 +1006,21 @@ async def test_ciam_connection_endpoint(
 
     result = test_ciam_connection_sync(base_url)
     return result
+
+
+@router.post("/ciam-sso/test-log-ingest")
+async def test_ciam_log_ingest_endpoint(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_strict_admin)],
+    body: Optional[CiamTestConnectionRequest] = None,
+):
+    """Send a diagnostic event (5504) to Central IAM POST /api/v1/logs/ingest."""
+    override_url = body.ciam_base_url if (body and body.ciam_base_url) else None
+    client_ip = extract_client_ip(request)
+    return await test_ciam_log_ingest(
+        base_url_override=override_url,
+        actor_username=current_user.username,
+        client_ip=client_ip,
+    )
 
